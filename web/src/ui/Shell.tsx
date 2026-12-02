@@ -6,7 +6,7 @@ import { Link, navigate, short } from "../lib/ui.tsx";
 
 /** The pages people trade on, in the bar; everything else under More. */
 const MAIN: { to: string; label: string; match?: RegExp }[] = [
-  { to: "/otc", label: "Desk", match: /^\/(otc|app|bid|rfq|offer)/ },
+  { to: "/otc", label: "OTC", match: /^\/(otc|app|bid|rfq|offer)/ },
   { to: "/stocks", label: "Stocks" },
   { to: "/markets", label: "Markets", match: /^\/(markets|trade)/ },
   { to: "/swap", label: "Swap" },
