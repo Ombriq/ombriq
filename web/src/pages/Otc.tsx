@@ -45,7 +45,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
   // tokens from open blocks + known tokens, resolved through our server
   useEffect(() => {
     let alive = true;
-    api
+    void api
       .listRfqs()
       .catch(() => [])
       .then((rows) => {
@@ -96,7 +96,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
   );
 
   return (
-    <div className="sheet-backdrop center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop center" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="picker" role="dialog" aria-modal="true" aria-label="Select a token">
         <div className="picker-head">
           <b>Select a token</b>
@@ -359,7 +359,7 @@ export function Otc() {
     let body: Parameters<typeof api.createRfq>[0];
     if (side === "buy") {
       const v = Number(usd.replace(/[,\s$]/g, ""));
-      if (!isFinite(v) || v < 5) throw new Error("Minimum $5.");
+      if (!Number.isFinite(v) || v < 5) throw new Error("Minimum $5.");
       body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial };
     } else {
       const base = parseUnits(amount.replace(/[,\s]/g, "") || "0", token.decimals);
@@ -496,7 +496,7 @@ export function Otc() {
                 </div>
               </div>
             </div>
-            <label className="dk-switch">
+            <label className="dk-switch" aria-label="Allow partial fills">
               <input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />
               <span className="track" aria-hidden="true">
                 <i />

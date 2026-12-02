@@ -42,7 +42,7 @@ export interface ExploreRow {
 }
 
 const n = (v: unknown): number | null => {
-  const x = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  const x = typeof v === "number" ? v : typeof v === "string" ? Number(v) : Number.NaN;
   return Number.isFinite(x) ? x : null;
 };
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, max) : "");

@@ -9,6 +9,7 @@
  */
 import { encodeFunctionData, erc20Abi, getAddress, type Address, type Hex } from "viem";
 import type { SpotToken } from "./market.ts";
+import { trimEnd } from "../text.ts";
 
 export const HYPE_SYSTEM_ADDRESS = "0x2222222222222222222222222222222222222222" as Address;
 
@@ -69,7 +70,7 @@ export function hypeToCoreTx(evmWei: bigint): { to: Address; value: bigint; data
 export function coreAmountString(token: Pick<SpotToken, "weiDecimals">, wei: bigint): string {
   const d = token.weiDecimals;
   const s = wei.toString().padStart(d + 1, "0");
-  const frac = s.slice(s.length - d).replace(/0+$/, "");
+  const frac = trimEnd(s.slice(s.length - d), "0");
   return `${s.slice(0, s.length - d)}${frac ? `.${frac}` : ""}`;
 }
 

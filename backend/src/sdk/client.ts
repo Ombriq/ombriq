@@ -33,6 +33,7 @@ import { checkEscrow, checkReader, type EscrowCheck } from "../escrow-check.ts";
 import { createTrader, fundGhostTx, GHOST_EVM_GAS, type Trader, type TraderOptions } from "../hypercore/trader.ts";
 import type { LocalAccount } from "viem/accounts";
 import { hyperEvmChain } from "../chain.ts";
+import { trimEnd } from "../text.ts";
 
 interface ServerConfig {
   chainId: number;
@@ -214,6 +215,25 @@ function lastTxHash(r: unknown): Hex | null {
   return typeof last === "string" && /^0x[0-9a-fA-F]{64}$/.test(last) ? (last as Hex) : null;
 }
 
+/**
+ * An API path with every segment percent-encoded. Ids and addresses come from callers (and from agents' tool
+ * calls): encoded, "../x" stays one segment and can't reach another route. The query string is left as built.
+ */
+function safePath(path: string): string {
+  const q = path.indexOf("?");
+  const route = q < 0 ? path : path.slice(0, q);
+  const query = q < 0 ? "" : path.slice(q);
+  return (
+    route
+      .split("/")
+      .map((seg) => {
+        if (seg === "." || seg === "..") throw new Error("bad API path");
+        return encodeURIComponent(seg);
+      })
+      .join("/") + query
+  );
+}
+
 export class OtcAgent {
   private opts: AgentOptions;
   private cfg: ServerConfig | null = null;
@@ -239,7 +259,7 @@ export class OtcAgent {
 
   private async api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
     const send = () =>
-      this.fetch(this.opts.apiUrl.replace(/\/$/, "") + path, {
+      this.fetch(trimEnd(this.opts.apiUrl, "/") + safePath(path), {
         method,
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -984,7 +1004,7 @@ export class OtcAgent {
         deadline: t.deadline.toString(),
         r: `0x${permitSig.slice(2, 66)}`,
         s: `0x${permitSig.slice(66, 130)}`,
-        v: parseInt(permitSig.slice(130, 132), 16),
+        v: Number.parseInt(permitSig.slice(130, 132), 16),
       },
     });
     const r = await pc.waitForTransactionReceipt({ hash: res.txHash });
@@ -1160,7 +1180,8 @@ export class OtcAgent {
       }
     }
     if (!r) throw lastError ?? new Error("No receipt for that transaction.");
-    const site = this.opts.apiUrl.replace(/\/$/, "").replace(/\/api$/, "");
+    const api = trimEnd(this.opts.apiUrl, "/");
+    const site = api.endsWith("/api") ? api.slice(0, -4) : api;
     return { ...r, receiptUrl: `${site}/receipt/${tx}`, shareCardUrl: `${site}/api/receipts/${tx}/card.png` };
   }
 

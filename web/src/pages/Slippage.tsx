@@ -28,7 +28,7 @@ export function Slippage() {
 
   useEffect(() => {
     let alive = true;
-    for (const t of allMarkets()) marketOf(t.address).then((m) => alive && setMarkets((s) => ({ ...s, [t.address]: m })));
+    for (const t of allMarkets()) void marketOf(t.address).then((m) => alive && setMarkets((s) => ({ ...s, [t.address]: m })));
     return () => {
       alive = false;
     };

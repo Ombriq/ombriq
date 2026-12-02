@@ -69,7 +69,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
   const other = side === "buy" ? "Sellers" : "Buyers";
 
   return (
-    <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
         className={`sheet ${side}`}
         role="dialog"
@@ -155,7 +155,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
         </ul>
 
         <Err msg={submit.error} />
-        <button className={`cta ${side}`} disabled={submit.busy}>
+        <button type="submit" className={`cta ${side}`} disabled={submit.busy}>
           {submit.busy ? "Encrypting…" : side === "buy" ? "Open the buy request" : "Open the sell request"}
         </button>
       </form>

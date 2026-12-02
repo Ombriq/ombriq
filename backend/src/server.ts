@@ -109,7 +109,7 @@ if (cfg.timelock) {
         console.warn(`timelock queue scan: ${(e?.message ?? String(e)).split(/\r?\n/)[0].slice(0, 300)}`);
       }
     });
-  tick();
+  void tick();
   setInterval(tick, 30_000).unref();
 }
 

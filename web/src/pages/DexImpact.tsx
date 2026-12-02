@@ -15,7 +15,7 @@ export function DexImpact({ side, sizeUsd, market }: { side: "buy" | "sell"; siz
   return (
     <div className={`dex-impact ${tone}`} title="Estimate from the deepest DEX pool's liquidity (constant-product model). Real pools can be deeper or thinner near the price.">
       <span>
-        Same size as a DEX market order: {side === "buy" ? "≈ " : "≈ "}
+        Same size as a DEX market order: ≈ 
         <b>{pct >= 100 ? "more than the pool can fill" : `${pct < 10 ? pct.toFixed(1) : pct.toFixed(0)}% ${side === "buy" ? "worse" : "less"}`}</b>
         {pct < 100 && <i> (≈ {money(cost)})</i>}
       </span>

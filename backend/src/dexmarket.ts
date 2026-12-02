@@ -22,7 +22,7 @@ export interface TokenMarket {
 
 const CHAIN = "elysium";
 const num = (v: unknown) => {
-  const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
+  const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : Number.NaN;
   return Number.isFinite(n) ? n : null;
 };
 

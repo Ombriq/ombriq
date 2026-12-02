@@ -6,11 +6,12 @@ import { PLATFORM_TOKEN } from "../lib/brand.tsx";
 import { balanceOf, connectWallet } from "../lib/chain.ts";
 import { useMarket } from "../lib/market.ts";
 import { Err, short, useAction } from "../lib/ui.tsx";
+import { dropZeros } from "../lib/text.ts";
 
 /** "$0.00005567", "$1.23". Small prices keep 4 significant digits. */
 export function fmtPrice(n: number) {
   if (n >= 1) return "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  return "$" + n.toPrecision(4).replace(/0+$/, "");
+  return "$" + dropZeros(n.toPrecision(4));
 }
 /** "$55.3K", "$1.2M" */
 export function fmtCompactUsd(n: number) {

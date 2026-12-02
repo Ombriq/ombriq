@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode, type AnchorHTMLAttributes } from "react";
 import { formatUnits } from "viem";
+import { trimEnd } from "./text.ts";
 
 // ── tiny router: path-based, no dependency ──
 export function usePath() {
@@ -83,7 +84,7 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[]) {
       fn()
         .then((d) => alive && (setData(d), setError(null)))
         .catch((e) => alive && setError(e?.shortMessage ?? e?.message ?? String(e)));
-    tick();
+    void tick();
     const id = setInterval(tick, ms);
     return () => {
       alive = false;
@@ -110,7 +111,7 @@ export function fmtAmount(v: bigint | string, decimals: number, max = 4) {
   const s = formatUnits(BigInt(v), decimals);
   const [i, f = ""] = s.split(".");
   const int = BigInt(i).toLocaleString("en-US");
-  const frac = f.slice(0, max).replace(/0+$/, "");
+  const frac = trimEnd(f.slice(0, max), "0");
   return frac ? `${int}.${frac}` : int;
 }
 

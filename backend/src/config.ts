@@ -1,5 +1,6 @@
 import { getAddress, type Address, type Hex } from "viem";
 import { ELYSIUM, ELYSIUM_ADDRESSES, HYPEREVM, MONTRA } from "./elysium.ts";
+import { trimChars, trimEnd } from "./text.ts";
 
 export type SendMode = "inbox" | "direct";
 
@@ -79,9 +80,20 @@ function addr(v: string | undefined): Address | null {
   return v?.trim() ? getAddress(v.trim()) : null;
 }
 
+/** A public repository link: https with a host and a path, without trailing slashes; null otherwise. */
+function httpsRepo(raw: string | undefined): string | null {
+  const v = trimEnd(raw?.trim() ?? "", "/");
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && u.pathname.length > 1 && !u.search && !u.hash ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Normalizes a pasted key: strips whitespace and quotes, adds 0x (MetaMask exports without it). */
 function parseRelayerKey(raw: string | undefined): { key: Hex | null; problem: string | null } {
-  const cleaned = raw?.replace(/\s+/g, "").replace(/^["']+|["']+$/g, "");
+  const cleaned = raw === undefined ? undefined : trimChars(raw.replace(/\s+/g, ""), "\"'");
   if (!cleaned) return { key: null, problem: null };
   const key = cleaned.startsWith("0x") ? cleaned : `0x${cleaned}`;
   if (/^0x[0-9a-fA-F]{64}$/.test(key)) return { key: key as Hex, problem: null };
@@ -114,7 +126,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null,
     links: {
       xHandle: /^\w{1,30}$/.test(env.X_HANDLE?.trim().replace(/^@/, "") ?? "") ? env.X_HANDLE!.trim().replace(/^@/, "") : null,
-      repoUrl: /^https:\/\/[\w.-]+\/[\w./-]+$/.test(env.REPO_URL?.trim() ?? "") ? env.REPO_URL!.trim().replace(/\/+$/, "") : null,
+      repoUrl: httpsRepo(env.REPO_URL),
     },
     escrow: addr(env.ESCROW_ADDRESS),
     kntq: addr(env.KNTQ_ADDRESS) ?? (mainnet ? ELYSIUM_ADDRESSES.kntq : null),

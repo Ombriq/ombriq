@@ -378,7 +378,7 @@ export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
       deadline: permitDeadline.toString(),
       r: `0x${permitSig.slice(2, 66)}`,
       s: `0x${permitSig.slice(66, 130)}`,
-      v: parseInt(permitSig.slice(130, 132), 16),
+      v: Number.parseInt(permitSig.slice(130, 132), 16),
     },
   });
   return waitLanded(c, txHash);
@@ -396,7 +396,7 @@ export function ghostSupported(token: Address): Promise<boolean | null> {
       (t) => (t.isContract ? t.permit : null),
       () => null,
     );
-    p.then((v) => v === null && permitCache.delete(token));
+    void p.then((v) => v === null && permitCache.delete(token));
     permitCache.set(token, p);
   }
   return p;

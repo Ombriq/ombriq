@@ -73,7 +73,7 @@ export function Makers() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const load = () => api.makers().then(setMakers, (e) => setLoadErr(e.message));
   useEffect(() => {
-    load();
+    void load();
   }, []);
 
   const { address: connected } = useAccount();

@@ -11,13 +11,28 @@
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Hex } from "viem";
 import { OtcAgent } from "../sdk/client.ts";
 import { FileLedger, FileStore } from "../sdk/file-store.ts";
 import { createMcpServer } from "./server.ts";
 import { createAutopilot, validateConfig, type AutopilotConfig } from "../sdk/autopilot.ts";
+
+/** One line of log text: a line break in a name or a message from elsewhere can't fake extra log lines. */
+const oneLine = (s: unknown) => String(s).replace(/[\r\n\u2028\u2029]+/g, " ");
+
+/** The rules file the person running this named: a .json file under the current folder or the home folder. */
+function localJson(arg: string): string {
+  const full = resolve(arg);
+  const inside = (base: string) => {
+    const r = relative(resolve(base), full);
+    return r !== "" && !r.startsWith("..") && !isAbsolute(r);
+  };
+  if (extname(full).toLowerCase() !== ".json" || !(inside(process.cwd()) || inside(homedir())))
+    throw new Error("the rules file must be a .json file under the current folder or your home folder");
+  return full;
+}
 
 /** An OMBRIQ_* setting from the environment; blank counts as unset (MCP clients often pass "" for empty fields). */
 const env = (name: string) => (process.env[`OMBRIQ_${name}`] ?? "").trim() || undefined;
@@ -47,10 +62,10 @@ if (process.argv[2] === "maker") {
   }
   try {
     const r = await agent.maker(action, name);
-    console.log(r.listed ? `Listed ${r.address} as "${r.name}". See it on the Makers page of the site` : `Unlisted ${r.address}.`);
+    console.log(r.listed ? `Listed ${r.address} as "${oneLine(r.name)}". See it on the Makers page of the site` : `Unlisted ${r.address}.`);
     process.exit(0);
   } catch (e) {
-    console.error((e as Error).message);
+    console.error(oneLine((e as Error).message));
     process.exit(1);
   }
 }
@@ -62,7 +77,14 @@ if (process.argv[2] === "autopilot") {
     console.error("usage: ombriq-mcp autopilot <rules.json>");
     process.exit(1);
   }
-  const cfg = JSON.parse(readFileSync(file, "utf8")) as AutopilotConfig;
+  let rulesPath: string;
+  try {
+    rulesPath = localJson(file);
+  } catch (e) {
+    console.error(oneLine((e as Error).message));
+    process.exit(1);
+  }
+  const cfg = JSON.parse(readFileSync(rulesPath, "utf8")) as AutopilotConfig;
   // tokens may be named by symbol ("NVDA", "$OMBR"): check everything else now, each token once it's resolved
   const problems = Array.isArray(cfg?.rules)
     ? validateConfig({ ...cfg, rules: cfg.rules.map((r) => ({ ...r, token: "0x0000000000000000000000000000000000000001" })) })
@@ -80,7 +102,7 @@ if (process.argv[2] === "autopilot") {
   const ledgerPath = env("AUTOPILOT_STATE") ?? join(dirname(STATE_PATH), "autopilot.json");
   const pilot = await createAutopilot(agent, cfg, (line) => console.log(`${stamp()} ${line}`), cfg.live === true ? new FileLedger(ledgerPath) : undefined).catch(
     (e: Error) => {
-      console.error(`rules.json: ${e.message}`); // e.g. a token symbol that isn't listed
+      console.error(`rules.json: ${oneLine(e.message)}`); // e.g. a token symbol that isn't listed
       process.exit(1);
     },
   );

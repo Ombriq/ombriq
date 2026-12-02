@@ -21,7 +21,7 @@ export function vsMarket(opts: {
   const payUsd = payToken === zeroAddress ? market.hypeUsd : opts.payUsd !== undefined ? opts.payUsd : market.kntqUsd;
   if (!payUsd) return null;
   const unitUsd = (Number(formatUnits(price, payDecimals)) * payUsd) / Number(formatUnits(amount, tokenDecimals));
-  if (!isFinite(unitUsd) || unitUsd <= 0) return null;
+  if (!Number.isFinite(unitUsd) || unitUsd <= 0) return null;
   return (unitUsd / market.priceUsd - 1) * 100;
 }
 
@@ -40,7 +40,7 @@ export function vsLabel(pct: number): string {
  * Concentrated-liquidity pools can be deeper or thinner near the price, so this is an estimate.
  */
 export function dexImpact(side: "buy" | "sell", sizeUsd: number, liquidityUsd: number | null | undefined): number | null {
-  if (!liquidityUsd || liquidityUsd <= 0 || !isFinite(sizeUsd) || sizeUsd <= 0) return null;
+  if (!liquidityUsd || liquidityUsd <= 0 || !Number.isFinite(sizeUsd) || sizeUsd <= 0) return null;
   const y = liquidityUsd / 2;
   return (side === "buy" ? sizeUsd / y : sizeUsd / (y + sizeUsd)) * 100;
 }

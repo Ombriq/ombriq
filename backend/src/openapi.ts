@@ -56,7 +56,7 @@ const SealedQuote = {
   },
 } as const;
 
-const Error = { type: "object", properties: { error: { type: "string" }, problems: { type: "array", items: { type: "string" } } } };
+const ErrorBody = { type: "object", properties: { error: { type: "string" }, problems: { type: "array", items: { type: "string" } } } };
 const err = (d: string) => ({ description: d, content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } });
 const ok = (d: string, schema: unknown) => ({ description: d, content: { "application/json": { schema } } });
 const body = (schema: unknown) => ({ required: true, content: { "application/json": { schema } } });
@@ -72,7 +72,7 @@ export const openapi = {
   },
   components: {
     securitySchemes: { capability: { type: "http", scheme: "bearer", description: "manageToken (bids) or quoteToken (offers)" } },
-    schemas: { Terms, Rfq, SealedQuote, Error },
+    schemas: { Terms, Rfq, SealedQuote, Error: ErrorBody },
   },
   paths: {
     "/health": {

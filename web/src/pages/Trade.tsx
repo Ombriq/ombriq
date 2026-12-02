@@ -26,7 +26,7 @@ const WINDOW_LABEL: Record<number, string> = { 900: "15 min", 3600: "1 hour", 21
 const PRESETS = [25, 50, 75, 100];
 
 const usd = (n: number | null | undefined, digits = 2) => {
-  if (n === null || n === undefined || !isFinite(n)) return "—";
+  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
   const a = Math.abs(n);
   if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
@@ -140,7 +140,7 @@ export function Trade() {
           ? Number(formatUnits(balances.data.hype, 18)) * hypeUsd
           : null;
   const sizeNum = Number(size.replace(/[,\s$]/g, ""));
-  const estimate = !size || !isFinite(sizeNum) || sizeNum <= 0 || !price ? null : side === "buy" ? sizeNum / price : sizeNum * price;
+  const estimate = !size || !Number.isFinite(sizeNum) || sizeNum <= 0 || !price ? null : side === "buy" ? sizeNum / price : sizeNum * price;
 
   const preset = (pct: number) => {
     if (side === "buy") {
@@ -183,7 +183,7 @@ export function Trade() {
     const encPubKey = btoa(String.fromCharCode(...keys.publicKey));
     let body: Parameters<typeof api.createRfq>[0];
     if (side === "buy") {
-      if (!isFinite(sizeNum) || sizeNum < 5) throw new Error("Minimum $5.");
+      if (!Number.isFinite(sizeNum) || sizeNum < 5) throw new Error("Minimum $5.");
       body = { side, token: token.address, payToken: pay, sizeUsd: sizeNum, replySeconds: win, encPubKey };
     } else {
       const base = parseUnits(size.replace(/[,\s]/g, "") || "0", token.decimals);
@@ -400,7 +400,7 @@ export function Trade() {
             <span>{side === "buy" ? "≈ Tokens at market" : "≈ Value at market"}</span>
             <b>{estimate === null ? "–" : side === "buy" ? `${num(estimate)} ${sym}` : usd(estimate)}</b>
           </div>
-          <DexImpact side={side} sizeUsd={side === "buy" ? (isFinite(sizeNum) && sizeNum > 0 ? sizeNum : null) : estimate} market={mkt} />
+          <DexImpact side={side} sizeUsd={side === "buy" ? (Number.isFinite(sizeNum) && sizeNum > 0 ? sizeNum : null) : estimate} market={mkt} />
 
           <div className="tr-opts">
             <div>
@@ -426,7 +426,7 @@ export function Trade() {
             </div>
           </div>
 
-          <label className="tr-partial">
+          <label className="tr-partial" aria-label="Allow partial fills">
             <input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />
             <span>
               <b>Allow partial fills</b>

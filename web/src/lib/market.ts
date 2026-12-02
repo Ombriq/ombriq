@@ -16,7 +16,7 @@ export function marketOf(token: Address): Promise<TokenMarket | null> {
       (m) => m,
       () => null,
     );
-    p.then((m) => m === null && cache.delete(k));
+    void p.then((m) => m === null && cache.delete(k));
     cache.set(k, p);
   }
   return p;
@@ -28,7 +28,7 @@ export function useMarket(token: Address | null | undefined) {
     setM(null);
     if (!token) return;
     let alive = true;
-    marketOf(token).then((v) => alive && setM(v));
+    void marketOf(token).then((v) => alive && setM(v));
     return () => {
       alive = false;
     };

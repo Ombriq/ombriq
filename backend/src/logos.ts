@@ -160,7 +160,7 @@ export function createLogos(fetcher = fetchLogo, nowMs = () => Date.now()) {
     const p = fetcher(src).then(shrink).catch(() => null);
     const entry = { at: nowMs(), p };
     cache.set(key, entry);
-    p.then((v) => {
+    void p.then((v) => {
       // retry failures sooner than successes
       if (v === null && cache.get(key) === entry) entry.at = nowMs() - 86_400_000 + 600_000;
     });

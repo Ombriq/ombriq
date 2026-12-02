@@ -1,6 +1,7 @@
 // Read-only checks of a deployed desk's API: health, pools, exact impact, HyperCore prices, charts, retired paths.
 //   node scripts/check-live.mjs https://<site>
-const site = (process.argv[2] ?? "").replace(/\/+$/, "");
+let site = process.argv[2] ?? "";
+while (site.endsWith("/")) site = site.slice(0, -1);
 if (!/^https?:\/\//.test(site)) throw new Error("usage: node scripts/check-live.mjs https://<site>");
 const api = `${site}/api`;
 const NVDA = "0x11265018bF2d5a99fb71EFaE73aD670203C1dF44";
@@ -10,9 +11,11 @@ const get = async (p) => {
   return { status: r.status, json: r.headers.get("content-type")?.includes("json") ? await r.json() : null };
 };
 let failed = 0;
+// one line per check: a line break in what the site answered can't fake another result
+const oneLine = (s) => String(s).replace(/[\r\n\u2028\u2029]+/g, " ");
 const check = (name, ok, detail) => {
   if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+  console.log(oneLine(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`));
 };
 
 const h = (await get("/health")).json;
@@ -24,7 +27,7 @@ check("health: backups reported", h.backups && "lastLocal" in h.backups, JSON.st
 const pool = await get(`/token/${NVDA}/pool`);
 check("wNVDAx pool: pinned plain HYPE pool", pool.status === 200 && pool.json.kind === "v4" && pool.json.poolId === "0x3c916432c8fe3ad1faaee2223e8d1e3fb3a3894ce93218a86e69884efcc229dc", `${pool.status} ${pool.json?.kind} fee ${JSON.stringify(pool.json?.feePct)}`);
 const imp = await get(`/token/${NVDA}/impact?side=buy&usd=1000`);
-check("wNVDAx impact: exact, from its pool", imp.status === 200 && imp.json.pool?.kind === "v4" && imp.json.feePct === 0.3 && imp.json.costPct > 0.3, `${imp.json?.costPct}% cost (${imp.json?.feePct}% fee + ${imp.json?.priceImpactPct}% move) for $1,000`);
+check("wNVDAx impact: exact, from its pool", imp.status === 200 && imp.json.pool?.kind === "v4" && Math.abs(imp.json.feePct - 0.3) < 1e-9 && imp.json.costPct > 0.3, `${imp.json?.costPct}% cost (${imp.json?.feePct}% fee + ${imp.json?.priceImpactPct}% move) for $1,000`);
 const k = await get(`/token/${KNTQ}/pool`);
 check("KNTQ pool: refused (its main pool has its own hook)", k.status === 404, `${k.status} ${k.json?.error}`);
 const lv = await get("/token/0xd12609Ddb1CD18280C7C14fB2CB5091CFEa37f2D/pool");

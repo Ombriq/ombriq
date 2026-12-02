@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, defineChain, formatEther, http, parseEther, parseGwei } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
-const site = (process.argv[2] ?? "").replace(/\/+$/, "");
+let site = process.argv[2] ?? "";
+while (site.endsWith("/")) site = site.slice(0, -1);
 if (!/^https?:\/\//.test(site)) throw new Error("usage: node scripts/live-smoke.mjs https://<site>");
 const env = readFileSync(fileURLToPath(new URL("../.env", import.meta.url)), "utf8");
 const keys = [...env.matchAll(/^RELAYER_PRIVATE_KEY=(0x[0-9a-fA-F]{64})\s*$/gm)];
@@ -28,7 +29,9 @@ const node = createPublicClient({ chain: elysium, transport: http("https://rpc.e
 const l1 = createPublicClient({ transport: http("https://rpc.hyperliquid.xyz/evm") });
 
 const health = await (await fetch(`${site}/api/health`)).json();
-console.log("desk:", site, "| chain", health.chainId ?? health.network?.chainId, "| relayer", health.relayer?.address ?? health.ops?.relayer ?? "?");
+// one line of log: a line break in what the site answered can't fake another
+const oneLine = (s) => String(s).replace(/[\r\n\u2028\u2029]+/g, " ");
+console.log(oneLine(`desk: ${site} | chain ${health.chainId ?? health.network?.chainId} | relayer ${health.relayer?.address ?? health.ops?.relayer ?? "?"}`));
 const l1Before = { bal: await l1.getBalance({ address: relayer.address }), nonce: await l1.getTransactionCount({ address: relayer.address }) };
 const l2Before = await node.getBalance({ address: relayer.address });
 console.log("relayer", relayer.address, "· HyperEVM", formatEther(l1Before.bal), "· Elysium", formatEther(l2Before), "HYPE");

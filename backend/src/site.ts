@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { renderIndex, type SiteFacts } from "./seo.ts";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { Hono } from "hono";
+import { trimEnd } from "./text.ts";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -39,7 +40,7 @@ const CSP = [
 const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/bridge", "/stocks", "/swap"]);
 const PAGE_ROUTES = [/^\/bid\/[\w-]+$/, /^\/rfq\/[\w-]+$/, /^\/offer\/[\w-]+$/, /^\/receipt\/0x[0-9a-fA-F]{64}$/];
 export const appPath = (path: string) => {
-  const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  const p = path.length > 1 ? trimEnd(path, "/") : path;
   return PAGES.has(p) || PAGE_ROUTES.some((r) => r.test(p));
 };
 
@@ -68,7 +69,7 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
   site.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
   // files for crawlers, written from the site's own origin
-  const originOf = (url: string) => publicUrl.replace(/\/+$/, "") || new URL(url).origin;
+  const originOf = (url: string) => trimEnd(publicUrl, "/") || new URL(url).origin;
   const text = (body: string, type = "text/plain; charset=utf-8") => new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=3600" } });
   site.get("/robots.txt", (c) =>
     // request and quote pages are someone's private deal: nothing there for a search engine
@@ -83,7 +84,7 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
   site.get("/.well-known/security.txt", (c) => {
     const o = originOf(c.req.url);
     const expires = new Date(Date.now() + 365 * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
-    const contact = facts.repoUrl ? `${facts.repoUrl.replace(/\/+$/, "")}/security/advisories/new` : `${o}/security`;
+    const contact = facts.repoUrl ? `${trimEnd(facts.repoUrl, "/")}/security/advisories/new` : `${o}/security`;
     const lines = [`Contact: ${contact}`, ...(facts.xHandle ? [`Contact: https://x.com/${facts.xHandle}`] : []), `Expires: ${expires}`, `Policy: ${o}/security`, `Preferred-Languages: en, id`, `Canonical: ${o}/.well-known/security.txt`];
     return text(lines.join("\n") + "\n");
   });
@@ -120,7 +121,18 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     return site;
   }
   // Read per request (it is tiny) so a rebuilt dist never serves a stale index pointing at deleted assets.
-  const index = (path: string) => renderIndex(readFileSync(join(root, "index.html"), "utf8"), path, publicUrl.replace(/\/+$/, ""), facts);
+  // Every file the build contains, by its URL path, listed once at start. A request can only ever name one of
+  // these: a URL never becomes a path on disk, so nothing outside the build folder can be reached.
+  const files = new Map<string, string>();
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile()) files.set("/" + relative(root, full).split(sep).join("/"), full);
+    }
+  };
+  walk(root);
+  const index = (path: string) => renderIndex(readFileSync(join(root, "index.html"), "utf8"), path, trimEnd(publicUrl, "/"), facts);
 
   site.get("*", (c) => {
     let rel: string;
@@ -129,9 +141,8 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     } catch {
       return c.text("bad request", 400); // malformed percent-encoding
     }
-    const file = resolve(root, "." + rel);
-    // path traversal guard: never serve outside the build folder
-    if ((file === root || file.startsWith(root + sep)) && existsSync(file) && statSync(file).isFile()) {
+    const file = files.get(rel);
+    if (file) {
       const immutable = rel.startsWith("/assets/"); // hashed filenames from vite
       return c.body(readFileSync(file), 200, {
         "content-type": TYPES[extname(file)] ?? "application/octet-stream",
@@ -142,7 +153,7 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     // a deal receipt previews as its own share card on X and elsewhere
     const rx = /^\/receipt\/(0x[0-9a-fA-F]{64})\/?$/.exec(rel);
     if (rx) {
-      const origin = publicUrl.replace(/\/+$/, "") || new URL(c.req.url).origin;
+      const origin = trimEnd(publicUrl, "/") || new URL(c.req.url).origin;
       const card = `${origin}/api/receipts/${rx[1]}/card.png`;
       const title = "Settled off the book on Ombriq";
       const desc = "One fixed price, zero slippage, both legs swapped atomically on Elysium. See how it compares with a DEX market order.";
@@ -159,7 +170,7 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     // a live request's share link previews as its own card (size and token, never a price)
     const bx = /^\/rfq\/([\w-]{6,64})\/?$/.exec(rel);
     if (bx) {
-      const origin = publicUrl.replace(/\/+$/, "") || new URL(c.req.url).origin;
+      const origin = trimEnd(publicUrl, "/") || new URL(c.req.url).origin;
       const card = `${origin}/api/rfqs/${bx[1]}/card.png`;
       const title = "Live OTC request on Ombriq";
       const desc = "Quote it with an encrypted price. Only the requester can read it, and both legs swap atomically through an escrow with no admin key.";

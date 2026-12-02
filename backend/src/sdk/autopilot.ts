@@ -311,14 +311,14 @@ export class Autopilot {
         let amount: bigint;
         if (p.amount) {
           const full = BigInt(p.amount) - BigInt(p.filledAmount ?? "0");
-          amount = p.partial ? [full, maxPer, left].reduce((a, b) => (a < b ? a : b)) : full;
+          amount = p.partial ? [maxPer, left].reduce((a, b) => (a < b ? a : b), full) : full;
           if (!p.partial && (full > maxPer || full > left)) {
             report.skipped.push(`posting ${p.id}: block of ${formatUnits(full, decimals)} is over this rule's limit`);
             continue;
           }
         } else {
           const bySize = p.sizeUsd ? parseUnits((p.sizeUsd / perToken).toFixed(Math.min(decimals, 8)), decimals) : maxPer;
-          amount = [bySize, maxPer, left].reduce((a, b) => (a < b ? a : b));
+          amount = [maxPer, left].reduce((a, b) => (a < b ? a : b), bySize);
         }
         if (amount <= 0n) continue;
 

@@ -182,5 +182,5 @@ export function DotCube({ className }: { className?: string }) {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
-  return <canvas ref={ref} className={className} aria-hidden="true" />;
+  return <canvas ref={ref} className={className} aria-hidden="true" tabIndex={-1} />;
 }

@@ -261,7 +261,7 @@ export function ActivityFeed() {
         if (alive) loop();
       }, POLL_MS);
     };
-    tick().finally(() => alive && loop());
+    void tick().finally(() => alive && loop());
     const onVisible = () => document.visibilityState === "visible" && tick();
     document.addEventListener("visibilitychange", onVisible);
     return () => {

@@ -1,3 +1,4 @@
+import { trimEnd } from "./text.ts";
 /**
  * Static content for crawlers, link previews and AI search, which often don't run JavaScript.
  * The server puts it inside <div id="root"> of index.html; React replaces it as soon as the app mounts,
@@ -163,7 +164,7 @@ ${faqHtml}`,
 const nav = `<nav><a href="/">Home</a> · <a href="/otc">OTC desk</a> · <a href="/markets">Markets</a> · <a href="/swap">Veil swap</a> · <a href="/bridge">Bridge</a> · <a href="/how">How it works</a> · <a href="/security">Security</a> · <a href="/docs">Docs</a> · <a href="/roadmap">Roadmap</a> · <a href="/stats">Stats</a> · <a href="/refer">Refer &amp; earn</a> · <a href="/developers">Developers</a></nav>`;
 
 function factsHtml(f: SiteFacts): string {
-  const ex = (f.explorerUrl ?? EXPLORER).replace(/\/+$/, "");
+  const ex = trimEnd(f.explorerUrl ?? EXPLORER, "/");
   const T = `$${f.tokenSymbol ?? "OMBR"}`;
   const token = f.tokenAddress
     ? `<p><b>${esc(T)} token contract (Elysium, chain id 99901):</b> <a href="${ex}/address/${esc(f.tokenAddress)}">${esc(f.tokenAddress)}</a> · <a href="https://montramarkets.xyz/token/${esc(f.tokenAddress.toLowerCase())}">on Montra</a></p>`
@@ -177,7 +178,7 @@ function factsHtml(f: SiteFacts): string {
 
 /** index.html with the page's title, description, canonical URL and readable content for bots. */
 export function renderIndex(html: string, path: string, origin: string, facts: SiteFacts = {}): string {
-  const key = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  const key = path.length > 1 ? trimEnd(path, "/") : path;
   const page = pages(facts)[key];
   if (!page) return html;
   const url = origin + (key === "/" ? "" : key);

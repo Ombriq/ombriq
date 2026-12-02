@@ -58,7 +58,7 @@ export function BuyerBid({ id }: { id: string }) {
         setCfg(c);
         setTok(await tokenInfo(r.token));
         setPay(await tokenInfo(r.payToken));
-        if (sideOf(r) === "sell") ghostSupported(r.token).then(setGhostOk);
+        if (sideOf(r) === "sell") void ghostSupported(r.token).then(setGhostOk);
         if (r.partial) setFills(await api.deals(id, token));
         else if (r.status === "accepted") setDeal(await api.getDeal(id, token));
       })
@@ -124,7 +124,10 @@ export function BuyerBid({ id }: { id: string }) {
           : (side === "buy" ? balanceOfAsset(rfq.token, who).then((b) => b >= BigInt(a.amount)) : balanceOfAsset(rfq.payToken, who).then((b) => b >= a.price)).catch(
               () => null,
             ),
-      ]).then(([verified, hasFunds]) => alive && setChecks((c) => ({ ...c, [a.q.id]: { verified, hasFunds } })));
+      ])
+        .then(([verified, hasFunds]) => alive && setChecks((c) => ({ ...c, [a.q.id]: { verified, hasFunds } })))
+        // a signature that can't even be checked counts as unverified, so the answer is never left without a label
+        .catch(() => alive && setChecks((c) => ({ ...c, [a.q.id]: { verified: false, hasFunds: null } })));
     }
     return () => {
       alive = false;

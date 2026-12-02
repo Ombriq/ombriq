@@ -8,6 +8,7 @@
  * at least $10. Spot asset id = 10000 + the pair's index ("@702" is pair 702, asset 10702).
  */
 import { getAddress, type Address } from "viem";
+import { trimEnd } from "../text.ts";
 
 export const HL_INFO = "https://api.hyperliquid.xyz/info";
 export const HL_EXCHANGE = "https://api.hyperliquid.xyz/exchange";
@@ -71,7 +72,7 @@ function fixed(units: bigint, d: number): string {
   const neg = units < 0n;
   const s = (neg ? -units : units).toString().padStart(d + 1, "0");
   const int = s.slice(0, s.length - d) || "0";
-  const frac = d ? s.slice(s.length - d).replace(/0+$/, "") : "";
+  const frac = d ? trimEnd(s.slice(s.length - d), "0") : "";
   return `${neg ? "-" : ""}${int}${frac ? `.${frac}` : ""}`;
 }
 

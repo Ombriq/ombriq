@@ -16,6 +16,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { trimEnd } from "./text.ts";
 
 /** file format: MAGIC (8 bytes) ‖ IV (12) ‖ GCM tag (16) ‖ ciphertext of gzip(database) */
 const MAGIC = Buffer.from("BRBKUP01", "ascii");
@@ -69,7 +70,7 @@ export function offsiteFromEnv(env: Record<string, string | undefined>): Offsite
   const set = need.filter((k) => v(k));
   if (set.length === 0) return null;
   if (set.length < need.length) throw new Error(`off-site backups need all of ${need.join(", ")}; missing ${need.filter((k) => !v(k)).join(", ")}`);
-  const endpoint = v("BACKUP_S3_ENDPOINT")!.replace(/\/+$/, "");
+  const endpoint = trimEnd(v("BACKUP_S3_ENDPOINT")!, "/");
   if (!/^https:\/\/[^/\s]+$/.test(endpoint)) throw new Error("BACKUP_S3_ENDPOINT must be https://host, without a path");
   const bucket = v("BACKUP_S3_BUCKET")!;
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error("BACKUP_S3_BUCKET is not a valid bucket name");
@@ -105,7 +106,9 @@ export function signV4(o: {
   const service = o.service ?? "s3";
   const date = o.amzDate.slice(0, 8);
   const all: Record<string, string> = { ...(o.headers ?? {}), host: u.host, "x-amz-content-sha256": o.payloadHash, "x-amz-date": o.amzDate };
-  const names = Object.keys(all).map((n) => n.toLowerCase()).sort();
+  const names = Object.keys(all)
+    .map((n) => n.toLowerCase())
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // byte order, as SigV4 requires (not locale order)
   const lower = Object.fromEntries(Object.entries(all).map(([k, val]) => [k.toLowerCase(), val]));
   const canonicalHeaders = names.map((n) => `${n}:${lower[n].trim().replace(/\s+/g, " ")}\n`).join("");
   const signedHeaders = names.join(";");

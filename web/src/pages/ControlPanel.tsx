@@ -83,7 +83,7 @@ export function ControlPanel() {
           if (/not configured/i.test(e.message)) clearInterval(t);
         },
       );
-    load();
+    void load();
     t = setInterval(load, 30_000);
     return () => {
       alive = false;

@@ -29,8 +29,8 @@ export function Stats() {
   const m = usePlatformMarket();
   useEffect(() => {
     const load = () => api.stats().then(setS, (e) => setErr(e.message));
-    load();
-    api.config().then(setCfg, () => {});
+    void load();
+    void api.config().then(setCfg, () => {});
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, []);

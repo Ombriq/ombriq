@@ -1,3 +1,4 @@
+import { dropZeros, trimEnd } from "../lib/text.ts";
 /** Number formats for the room: dense, honest, readable at a glance. */
 
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
@@ -9,9 +10,9 @@ export function price(n: number | null | undefined, unit = "$"): string {
   if (n === 0) return `${unit}0`;
   if (n >= 1000) return `${unit}${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   if (n >= 1) return `${unit}${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  if (n >= 0.01) return `${unit}${n.toPrecision(4).replace(/0+$/, "").replace(/\.$/, "")}`;
+  if (n >= 0.01) return `${unit}${dropZeros(n.toPrecision(4))}`;
   const zeros = Math.floor(-Math.log10(n)) - 1; // 0.000012 -> 4
-  const digits = Math.round(n * 10 ** (zeros + 4)).toString().slice(0, 4).replace(/0+$/, "") || "0";
+  const digits = trimEnd(Math.round(n * 10 ** (zeros + 4)).toString().slice(0, 4), "0") || "0";
   return zeros >= 3 ? `${unit}0.0${sub(zeros)}${digits}` : `${unit}${n.toPrecision(3)}`;
 }
 

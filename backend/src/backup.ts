@@ -86,13 +86,14 @@ export function createBackups(db: DatabaseSync, dbPath: string, o: BackupOptions
 /** Back up every `hours` (0 turns it off), first one a minute after start. */
 export function scheduleBackups(db: DatabaseSync, dbPath: string, hours: number, o: BackupOptions = {}) {
   const b = createBackups(db, dbPath, o);
-  if (!hours || hours <= 0 || !backupDir(dbPath)) return b;
-  const tick = () =>
-    b.run().then(
-      (f) => f && console.log(`backup: ${f}${o.offsite ? " (and off-site)" : ""}`),
-      (e) => console.warn(`backup failed: ${(e as Error).message}`),
-    );
-  setTimeout(tick, 60_000).unref();
-  setInterval(tick, hours * 3_600_000).unref();
+  if (hours > 0 && backupDir(dbPath)) {
+    const tick = () =>
+      b.run().then(
+        (f) => f && console.log(`backup: ${f}${o.offsite ? " (and off-site)" : ""}`),
+        (e) => console.warn(`backup failed: ${(e as Error).message}`),
+      );
+    setTimeout(tick, 60_000).unref();
+    setInterval(tick, hours * 3_600_000).unref();
+  }
   return b;
 }

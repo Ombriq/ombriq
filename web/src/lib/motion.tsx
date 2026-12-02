@@ -44,7 +44,7 @@ export function Scramble({ text, duration = 900, delay = 0, className }: { text:
       setOut(
         text
           .split("")
-          .map((c, i) => (c === " " ? " " : i < fixed ? c : t < start ? " " : GLYPHS[(Math.random() * GLYPHS.length) | 0]))
+          .map((c, i) => (c === " " ? " " : i < fixed ? c : t < start ? " " : GLYPHS[Math.trunc(Math.random() * GLYPHS.length)]))
           .join(""),
       );
       if (p < 1) raf = requestAnimationFrame(tick);
@@ -135,7 +135,7 @@ export function SplitWords({ text, as: Tag = "h2", className = "", accent = "acc
   const [ref, inView] = useInView<HTMLHeadingElement>();
   let i = 0;
   // "[...]" marks accent runs; "/" forces a line break
-  const parts = text.split(/(\[[^\]]+\]|\/)/).filter(Boolean);
+  const parts = text.split(/(\[[^\]]{1,200}\]|\/)/).filter(Boolean);
   return (
     <Tag ref={ref as never} className={`split ${inView ? "in" : ""} ${className}`} style={{ ["--d" as string]: `${delay}ms` }} aria-label={text.replace(/[[\]/]/g, "")}>
       {parts.map((p, pi) => {

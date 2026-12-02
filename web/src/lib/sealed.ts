@@ -1,11 +1,12 @@
 import { getAddress } from "viem";
 import nacl from "tweetnacl";
+import { trimEnd } from "./text.ts";
 
 export const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /** URL-safe base64 for secrets that live in the link's #fragment (never sent to the server). */
-export const toUrl = (u: Uint8Array) => b64(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const toUrl = (u: Uint8Array) => trimEnd(b64(u).replace(/\+/g, "-").replace(/\//g, "_"), "=");
 export const fromUrl = (s: string) => unb64(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
 
 export function newBoxKeys() {

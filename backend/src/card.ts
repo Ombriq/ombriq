@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import type { VsDex } from "./vsdex.ts";
+import { dropZeros } from "./text.ts";
 
 const asset = (p: string) => new URL(`../assets/${p}`, import.meta.url);
 const FONTS = ["fonts/Geist-Regular.ttf", "fonts/Geist-Medium.ttf", "fonts/Geist-Bold.ttf", "fonts/GeistMono-Medium.ttf"].map((f) => fileURLToPath(asset(f)));
@@ -32,12 +33,12 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** 1234567.8 → "1.23M", 0.25 → "0.25", 45 → "45" */
 export function fmtNum(n: number): string {
   const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B";
-  if (a >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
+  if (a >= 1e9) return dropZeros((n / 1e9).toFixed(2)) + "B";
+  if (a >= 1e6) return dropZeros((n / 1e6).toFixed(2)) + "M";
   if (a >= 1e4) return Math.round(n).toLocaleString("en-US");
   if (a >= 1) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   if (a === 0) return "0";
-  return n.toPrecision(3).replace(/\.?0+$/, "");
+  return dropZeros(n.toPrecision(3));
 }
 export const fmtUsd = (n: number) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: Math.abs(n) < 1000 ? 2 : 0, maximumFractionDigits: Math.abs(n) < 1000 ? 2 : 0 });
 const signedUsd = (n: number) => (n > 0 ? "+" : "") + fmtUsd(n);

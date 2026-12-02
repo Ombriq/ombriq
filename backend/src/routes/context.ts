@@ -16,13 +16,16 @@ import { openActivity } from "../activity.ts";
 import { openMakers } from "../makers.ts";
 import { deskById, desksOf, payTokenOn, type Desk } from "../desks.ts";
 import type { Relayer } from "../relayer.ts";
+import { trimEnd } from "../text.ts";
 
 /** A client mistake: answered 400 with its message (see middleware.ts). */
 export class BadRequest extends Error {}
 
 export const bearer = (c: Context) => c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
 
-export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number; amount: string | null } = { count: 0, amount: null }) {
+const NO_FILLS = { count: 0, amount: null } as const;
+
+export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number; amount: string | null } = NO_FILLS) {
   return {
     id: r.id,
     side: r.side,
@@ -121,7 +124,7 @@ export function createContext(deps: Deps) {
     return a;
   };
 
-  const publicRpc = `${cfg.publicUrl.replace(/\/+$/, "")}/api/rpc`;
+  const publicRpc = `${trimEnd(cfg.publicUrl, "/")}/api/rpc`;
   const cardHost = (() => {
     try {
       const h = new URL(cfg.publicUrl).host;

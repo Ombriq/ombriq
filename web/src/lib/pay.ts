@@ -36,7 +36,7 @@ export function usePayOptions(base: readonly ("HYPE" | "KNTQ")[], token?: string
   const [kntq, setKntq] = useState<Address | null>(null);
   useEffect(() => {
     let alive = true;
-    platformPayToken().then((a) => alive && setAddr(a));
+    void platformPayToken().then((a) => alive && setAddr(a));
     api.config().then((c) => alive && setKntq(c.kntq), () => {});
     return () => {
       alive = false;

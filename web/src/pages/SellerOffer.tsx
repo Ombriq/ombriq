@@ -43,7 +43,7 @@ export function SellerOffer({ id }: { id: string }) {
         const [t, p] = await Promise.all([tokenInfo(r.token), tokenInfo(r.payToken)]);
         setTok(t);
         setPay(p);
-        ghostSupported(r.token).then(setGhostOk);
+        void ghostSupported(r.token).then(setGhostOk);
       })
       .catch((e) => setLoadErr(`${e.message} Refresh the page to try again.`));
   }, [id]);
@@ -213,7 +213,7 @@ export function SellerOffer({ id }: { id: string }) {
           <label>
             Total price ({pay.symbol}) for {rfq.amount ? `the full ${fmtAmount(rfq.amount, tok.decimals, 2)}` : "your"} {tok.symbol}
             <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0.0" required />
-            {unit !== null && isFinite(unit) && (
+            {unit !== null && Number.isFinite(unit) && (
               <small className="muted">
                 ≈ {unit.toPrecision(6)} {pay.symbol} per {tok.symbol}
                 {(() => {
@@ -237,7 +237,7 @@ export function SellerOffer({ id }: { id: string }) {
             <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={200} />
           </label>
           <Err msg={submit.error} />
-          <button className="btn primary" disabled={submit.busy}>
+          <button type="submit" className="btn primary" disabled={submit.busy}>
             {submit.busy ? "Encrypting…" : "Encrypt and send the quote"}
           </button>
         </form>

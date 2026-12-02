@@ -114,7 +114,7 @@ export function DealPanel({
     if (!settledNow || receiptTx) return;
     let alive = true;
     const look = () => api.dealReceipt(dealId).then((x) => alive && setReceiptTx(x.txHash), () => {});
-    look();
+    void look();
     const t = setInterval(look, 8000);
     return () => {
       alive = false;

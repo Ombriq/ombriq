@@ -91,7 +91,7 @@ const defaultPost: InfoPost = async (body) => {
 };
 
 const num = (v: unknown): number | null => {
-  const n = typeof v === "string" || typeof v === "number" ? Number(v) : NaN;
+  const n = typeof v === "string" || typeof v === "number" ? Number(v) : Number.NaN;
   return Number.isFinite(n) ? n : null;
 };
 

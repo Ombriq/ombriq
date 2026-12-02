@@ -110,7 +110,7 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
           <label>
             Total you'd pay ({pay.symbol}) for all {fmtAmount(rfq.amount ?? "0", tok.decimals, 2)} {tok.symbol}
             <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0.0" required />
-            {unit !== null && isFinite(unit) && (
+            {unit !== null && Number.isFinite(unit) && (
               <small className="muted">
                 ≈ {unit.toPrecision(6)} {pay.symbol} per {tok.symbol}
                 {(() => {
@@ -129,7 +129,7 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
             <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={200} />
           </label>
           <Err msg={submit.error} />
-          <button className="btn primary" disabled={submit.busy}>
+          <button type="submit" className="btn primary" disabled={submit.busy}>
             {submit.busy ? "Encrypting…" : "Encrypt and send the quote"}
           </button>
         </form>

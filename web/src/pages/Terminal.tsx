@@ -8,17 +8,18 @@ import { sideOf } from "../lib/sealed.ts";
 import { exportBackup, importBackup, saved } from "../lib/store.ts";
 import { Copy, Link, short, useNow, usePoll } from "../lib/ui.tsx";
 import { NewBlock } from "./NewBlock.tsx";
+import { dropZeros } from "../lib/text.ts";
 
 // ───────────────────────── helpers ─────────────────────────
 
 /** 250000 → "250K", 1234567 → "1.23M" */
 export function compact(v: bigint | string, decimals: number) {
   const n = Number(formatUnits(BigInt(v), decimals));
-  if (!isFinite(n)) return "—";
+  if (!Number.isFinite(n)) return "—";
   const abs = Math.abs(n);
   const [d, s] = abs >= 1e9 ? [1e9, "B"] : abs >= 1e6 ? [1e6, "M"] : abs >= 1e3 ? [1e3, "K"] : [1, ""];
   const x = n / d;
-  return (x >= 100 || s === "" ? x.toLocaleString("en-US", { maximumFractionDigits: s === "" ? 4 : 0 }) : x.toFixed(x >= 10 ? 1 : 2)).replace(/\.0+$/, "") + s;
+  return dropZeros(x >= 100 || s === "" ? x.toLocaleString("en-US", { maximumFractionDigits: s === "" ? 4 : 0 }) : x.toFixed(x >= 10 ? 1 : 2)) + s;
 }
 
 function timeLeft(sec: number) {
@@ -33,7 +34,7 @@ export function TokenAvatar({ address, symbol, size = 52, side, img }: { address
   const known = knownToken(address);
   if (known) return <LogoAvatar icon={known.icon} size={size} side={side} />;
   if (img) return <LogoAvatar icon={{ img, bg: "#15130f" }} size={size} side={side} />;
-  const h = parseInt(address.slice(2, 8), 16) % 360;
+  const h = Number.parseInt(address.slice(2, 8), 16) % 360;
   const h2 = (h + 50) % 360;
   const label = address === zeroAddress ? "Ξ" : (symbol ?? "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
   return (

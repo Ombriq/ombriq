@@ -57,7 +57,8 @@ export function parseIntent(text: string, symbols: string[]): Intent {
   }
 
   // USD size: "$5k", "5k usd", "25,000 dollars"
-  const usd = /\$\s?(\d[\d,]*(?:\.\d+)?)\s*([km])?\b/i.exec(t) ?? /\b(\d[\d,]*(?:\.\d+)?)\s*([km])?\s*(?:usd|dollars?|bucks)\b/i.exec(t);
+  // bounded repeats: a long run of digits or spaces can't make these backtrack
+  const usd = /\$\s?(\d[\d,]{0,15}(?:\.\d{1,8})?)\s{0,3}([km])?\b/i.exec(t) ?? /\b(\d[\d,]{0,15}(?:\.\d{1,8})?)\s{0,3}([km])?\s{0,3}(?:usd|dollars?|bucks)\b/i.exec(t);
   if (usd) out.usd = toNum(usd[1], usd[2]);
 
   // token amount: "1,200 MONTRA", "1.5k wNVDAx" (a number right before a symbol)

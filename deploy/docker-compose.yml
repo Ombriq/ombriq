@@ -63,7 +63,7 @@ services:
     volumes:
       - /opt/blockroom/maker:/maker:ro
       - maker-state:/maker-state
-    command: ["sh", "-c", "until [ -n \"$$OMBRIQ_PRIVATE_KEY\" ] && [ -f /maker/rules.json ]; do echo 'maker: waiting for MAKER_PRIVATE_KEY and /maker/rules.json'; sleep 300; done; exec node src/mcp/stdio.ts autopilot /maker/rules.json"]
+    command: ["sh", "-c", "until [ -n \"$$OMBRIQ_PRIVATE_KEY\" ] && [ -f /maker/rules.json ]; do echo 'maker: waiting for MAKER_PRIVATE_KEY and /maker/rules.json'; sleep 300; done; cd /maker && exec node /app/backend/src/mcp/stdio.ts autopilot rules.json"]
     networks:
       - coolify
     logging:

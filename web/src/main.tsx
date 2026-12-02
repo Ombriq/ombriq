@@ -31,7 +31,7 @@ const FALLBACK: ServerConfig = {
   relayer: { enabled: false, address: null, minFee: { hype: "0", kntq: "0" } },
 };
 
-api
+void api
   .config()
   .catch(() => FALLBACK)
   .then((cfg) => {

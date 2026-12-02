@@ -72,10 +72,10 @@
     display: none;
   }
   .h4-graph .g-dot {
-    r: 13;
+    r: 13px;
   }
   .h4-graph .g-glow {
-    r: 34;
+    r: 34px;
   }
   .h4-graph .g-track {
     stroke-width: 6;
