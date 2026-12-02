@@ -840,3 +840,8 @@ body.rm .rm-foot-x:hover {
   border-color: var(--rm-accent);
   color: var(--rm-accent);
 }
+body.rm .rm-foot-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

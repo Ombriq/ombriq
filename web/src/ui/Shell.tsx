@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { isAddress } from "viem";
-import { BRAND, LogoMark, XIcon } from "../lib/brand.tsx";
+import { BRAND, GitHubIcon, LogoMark, XIcon } from "../lib/brand.tsx";
 import { Link, navigate, short } from "../lib/ui.tsx";
 
 /** The pages people trade on, in the bar; everything else under More. */
@@ -171,18 +171,28 @@ export function RoomFoot() {
           <span className="rm-code rm-foot-chains">
             <i className="rm-live" /> Elysium 99901 · HyperEVM 999
           </span>
-          {BRAND.x && (
-            <a className="rm-foot-x" href={BRAND.x} target="_blank" rel="noreferrer" aria-label={`${BRAND.name} on X`}>
-              <XIcon size={15} />
-              <span>Follow {BRAND.xHandle}</span>
-            </a>
+          {(BRAND.x || BRAND.github) && (
+            <div className="rm-foot-social">
+              {BRAND.x && (
+                <a className="rm-foot-x" href={BRAND.x} target="_blank" rel="noreferrer" aria-label={`${BRAND.name} on X`}>
+                  <XIcon size={15} />
+                  <span>Follow {BRAND.xHandle}</span>
+                </a>
+              )}
+              {BRAND.github && (
+                <a className="rm-foot-x" href={BRAND.github} target="_blank" rel="noreferrer" aria-label={`${BRAND.name} source code on GitHub`}>
+                  <GitHubIcon size={15} />
+                  <span>Source on GitHub</span>
+                </a>
+              )}
+            </div>
           )}
         </div>
         {FOOT.map(([h, links]) => (
           <nav key={h} className="rm-foot-col" aria-label={h}>
             <span className="rm-code">{h}</span>
-            {links.map(([to, label]) =>
-              to.startsWith("/api/") ? (
+            {[...links, ...(h === "Build" && BRAND.github ? ([[BRAND.github, "Source code"]] as [string, string][]) : [])].map(([to, label]) =>
+              to.startsWith("/api/") || to.startsWith("https://") ? (
                 <a key={to} href={to} target="_blank" rel="noreferrer">
                   {label}
                 </a>
