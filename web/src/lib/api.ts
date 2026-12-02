@@ -115,6 +115,23 @@ export interface DealInfo {
   chainId: number;
 }
 
+/**
+ * A page's first load, riding out a server restart or a dropped connection: a 5xx answer or a network failure is
+ * tried again every few seconds (onRetry says so on the page) instead of leaving the page on an error.
+ */
+export async function withRetry<T>(fn: () => Promise<T>, onRetry?: (msg: string) => void, tries = 10, waitMs = 3000): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const transient = (e instanceof ApiError && e.status >= 500) || e instanceof TypeError;
+      if (!transient || i >= tries) throw e;
+      onRetry?.(`The desk didn't answer just now (${e instanceof ApiError ? `HTTP ${e.status}` : "connection lost"}). Trying again…`);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {

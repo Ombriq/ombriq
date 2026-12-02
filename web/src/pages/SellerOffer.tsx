@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { api, type Rfq, type ServerConfig } from "../lib/api.ts";
+import { api, withRetry, type Rfq, type ServerConfig } from "../lib/api.ts";
 import { connectWallet, ghostSupported, NO_GHOST, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { ghostPayable, NO_GHOST_PAY } from "../lib/pay.ts";
 import { answerMessage, seal, sideOf, unb64, type Offer } from "../lib/sealed.ts";
@@ -35,8 +35,9 @@ export function SellerOffer({ id }: { id: string }) {
   const payUsd = usePayUsd(rfq?.payToken);
 
   useEffect(() => {
-    Promise.all([api.getRfq(id), api.config()])
+    withRetry(() => Promise.all([api.getRfq(id), api.config()]), setLoadErr)
       .then(async ([r, c]) => {
+        setLoadErr(null);
         setRfq(r);
         setCfg(c);
         const [t, p] = await Promise.all([tokenInfo(r.token), tokenInfo(r.payToken)]);
@@ -44,7 +45,7 @@ export function SellerOffer({ id }: { id: string }) {
         setPay(p);
         ghostSupported(r.token).then(setGhostOk);
       })
-      .catch((e) => setLoadErr(e.message));
+      .catch((e) => setLoadErr(`${e.message} Refresh the page to try again.`));
   }, [id]);
 
   const connect = useAction(async () => {

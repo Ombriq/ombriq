@@ -264,8 +264,30 @@ const VaultOwnerAbi = parseAbi(["function acceptOwnership()", "function applyAda
 export async function vaultOwnerAction(vault: Address, action: "acceptOwnership" | "applyAdapter") {
   const { wallet } = await connectWallet();
   const c = await publicClient();
-  const hash = await wallet.writeContract({ address: vault, abi: VaultOwnerAbi, functionName: action, args: [] } as never);
+  const send = () => wallet.writeContract({ address: vault, abi: VaultOwnerAbi, functionName: action, args: [] } as never);
+  let hash: Hex;
+  try {
+    hash = await send();
+  } catch (e) {
+    // MetaMask grants a site its accounts per network: on a network the site wasn't granted yet (Elysium, added
+    // later) it refuses with 4100. Ask for the permission again (the wallet shows its prompt), then try once more.
+    if (!unauthorized(e)) throw e;
+    try {
+      await wallet.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] } as never);
+    } catch {
+      throw new Error("Your wallet hasn't allowed this site on Elysium. In the wallet, open the connected sites, allow ombriq.com on the Elysium network (or disconnect and connect again), then try once more.");
+    }
+    hash = await send();
+  }
   return waitLanded(c, hash);
+}
+
+/** EIP-1193 4100: the wallet hasn't authorised this site for the account or network. */
+function unauthorized(e: unknown): boolean {
+  for (let x = e as { code?: number; cause?: unknown; message?: string } | undefined; x; x = x.cause as typeof x) {
+    if (x.code === 4100 || /not been authori[sz]ed by the user/i.test(x.message ?? "")) return true;
+  }
+  return false;
 }
 
 /** Main wallet sends the tokens to the one-time ghost wallet. */

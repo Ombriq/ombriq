@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
 import { formatUnits, getAddress, isAddress, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { api, ApiError, type DealInfo, type Fills, type Maker, type Rfq, type SealedQuote, type ServerConfig } from "../lib/api.ts";
+import { api, ApiError, withRetry, type DealInfo, type Fills, type Maker, type Rfq, type SealedQuote, type ServerConfig } from "../lib/api.ts";
 import { balanceOfAsset, connectWallet, ghostSupported, NO_GHOST, termsFromJson, termsToJson, tokenInfo, verifyAnswerSig, type Terms, type TokenInfo } from "../lib/chain.ts";
 import { ghostPayable, NO_GHOST_PAY } from "../lib/pay.ts";
 import { answerMessage, fromUrl, hashParams, keysFromSecret, sideOf, unseal, type BuyerBid as BuyerBidMsg, type Offer } from "../lib/sealed.ts";
@@ -51,8 +51,9 @@ export function BuyerBid({ id }: { id: string }) {
   const [payout, setPayout] = useState("");
 
   useEffect(() => {
-    Promise.all([api.getRfq(id), api.config()])
+    withRetry(() => Promise.all([api.getRfq(id), api.config()]), setErr)
       .then(async ([r, c]) => {
+        setErr(null);
         setRfq(r);
         setCfg(c);
         setTok(await tokenInfo(r.token));
@@ -61,7 +62,7 @@ export function BuyerBid({ id }: { id: string }) {
         if (r.partial) setFills(await api.deals(id, token));
         else if (r.status === "accepted") setDeal(await api.getDeal(id, token));
       })
-      .catch((e) => setErr(e.message));
+      .catch((e) => setErr(`${e.message} Refresh the page to try again.`));
   }, [id, token]);
 
   const side = rfq ? sideOf(rfq) : "buy";
