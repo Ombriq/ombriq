@@ -19,7 +19,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
+      # pinned: newer anvil releases reject a call when forking Elysium (an Arbitrum Nitro chain)
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
       - run: forge build --sizes
       - run: forge test -vv
 
@@ -30,7 +33,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
+      # pinned: newer anvil releases reject a call when forking Elysium (an Arbitrum Nitro chain)
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
       # the end-to-end tests run the real contract on a local anvil chain
       - run: forge build
         working-directory: contracts
