@@ -162,10 +162,20 @@ describe("market board", () => {
 
 describe("market references (live)", () => {
   it("each market's HyperCore ref is the market Montra prices that token from", async (t) => {
-    let quotes: { address: string; usdMarket?: string; usdSource?: string }[];
-    try {
+    type Quote = { address: string; usdMarket?: string; usdSource?: string };
+    const read = async () => {
       const r = await fetch("https://api.montramarkets.xyz/api/config", { signal: AbortSignal.timeout(15_000) });
-      quotes = ((await r.json()) as { quotes: typeof quotes }).quotes;
+      return ((await r.json()) as { quotes: Quote[] }).quotes;
+    };
+    const has = (qs: Quote[], m: { address: string }) => qs.some((x) => x.address.toLowerCase() === m.address.toLowerCase() && x.usdSource === "hypercore");
+    let quotes: Quote[];
+    try {
+      quotes = await read();
+      // Montra's config now and then answers without some of its quote assets: ask again before calling it a mismatch
+      for (let i = 0; i < 2 && MARKETS.some((m) => m.ref && !has(quotes, m)); i++) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        quotes = await read();
+      }
     } catch {
       return t.skip("Montra's API unreachable");
     }
