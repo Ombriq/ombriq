@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMarket } from "../lib/market.ts";
-import { PAY_TITLE, payLabel, payLogo, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
+import { HYPEREVM_PAY, payLabel, payLogo, payTitle, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { DexImpact } from "./DexImpact.tsx";
-import { allMarkets } from "../lib/tokens.ts";
+import { allMarkets, HYPEREVM_STOCKS, type KnownToken } from "../lib/tokens.ts";
 import { getAddress, isAddress, parseUnits, type Address } from "viem";
-import { api, type Rfq } from "../lib/api.ts";
-import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
+import { api, type Rfq, type StockQuote } from "../lib/api.ts";
+import { chainName, HYPEREVM_ID, isHyperEvm, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { newBoxKeys, sideOf, toUrl } from "../lib/sealed.ts";
 import { saved } from "../lib/store.ts";
 import { Err, Link, navigate, useAction } from "../lib/ui.tsx";
@@ -16,6 +16,9 @@ import { PageHead } from "../ui/PageHead.tsx";
 /**
  * The desk: compose a private request on the left, watch it take shape on the right exactly as the room will see it
  * (and as you will), with the blocks already open in the room underneath.
+ *
+ * Two desks share this page: /otc for tokens on Elysium, /otc/stocks for tokenized stocks on HyperEVM, next to
+ * their own order books on Hyperliquid (makers there can hedge on the book in seconds).
  */
 
 const WINDOWS = [
@@ -26,12 +29,10 @@ const WINDOWS = [
 ];
 const SIZES = [1_000, 10_000, 50_000, 250_000];
 
-/** Known real tokens on Elysium, plus whatever is being traded on the desk right now. */
-const KNOWN: Address[] = allMarkets().map((m) => m.address);
-
 // ───────────────────────── token picker ─────────────────────────
 
-function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onClose: () => void }) {
+function TokenPicker({ onPick, onClose, chainId, known }: { onPick: (t: TokenInfo) => void; onClose: () => void; chainId?: number; known: KnownToken[] }) {
+  const where = chainName(chainId);
   const [list, setList] = useState<TokenInfo[]>([]);
   const [q, setQ] = useState("");
   const [lookup, setLookup] = useState<{ state: "idle" | "loading" | "ok" | "err"; t?: TokenInfo; msg?: string }>({ state: "idle" });
@@ -49,8 +50,10 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
       .listRfqs()
       .catch(() => [])
       .then((rows) => {
-        const addrs = [...new Set([...rows.map((r) => r.token), ...KNOWN].map((a) => getAddress(a)))];
-        return Promise.all(addrs.map((a) => tokenInfo(a).catch(() => null)));
+        // this desk's own requests only: a token address means something else on the other chain
+        const here = rows.filter((r) => isHyperEvm(r.chainId) === isHyperEvm(chainId)).map((r) => r.token);
+        const addrs = [...new Set([...here, ...known.map((m) => m.address)].map((a) => getAddress(a)))];
+        return Promise.all(addrs.map((a) => tokenInfo(a, chainId).catch(() => null)));
       })
       .then(async (ts) => {
         if (alive) setList(ts.filter((t): t is TokenInfo => !!t));
@@ -58,7 +61,8 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
     return () => {
       alive = false;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainId]);
 
   // pasted contract address → look it up on-chain, and pick it as soon as it resolves
   // (a full address is unambiguous; waiting for a second click lost users while the read took a few seconds)
@@ -67,7 +71,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
     if (!isAddress(v)) return setLookup({ state: "idle" });
     let alive = true;
     setLookup({ state: "loading" });
-    tokenInfo(getAddress(v)).then(
+    tokenInfo(getAddress(v), chainId).then(
       (t) => {
         if (!alive) return;
         setLookup({ state: "ok", t });
@@ -79,7 +83,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
         // our own clear messages pass through; raw RPC errors become a plain sentence
         setLookup({
           state: "err",
-          msg: m.startsWith("No token contract") ? m : "Couldn't read this token from Elysium right now. Check the address, or try again in a moment.",
+          msg: m.startsWith("No token contract") ? m : `Couldn't read this token from ${where} right now. Check the address, or try again in a moment.`,
         });
       },
     );
@@ -119,7 +123,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
           placeholder="Search, or paste a contract address"
           spellCheck={false}
         />
-        {lookup.state === "loading" && <p className="muted small picker-note">Reading the contract on Elysium… it's selected automatically when ready.</p>}
+        {lookup.state === "loading" && <p className="muted small picker-note">Reading the contract on {where}… it's selected automatically when ready.</p>}
         {lookup.state === "err" && <p className="err small picker-note">{lookup.msg}</p>}
         <div className="picker-list">
           {lookup.state === "ok" && lookup.t && (
@@ -146,7 +150,7 @@ function TokenPicker({ onPick, onClose }: { onPick: (t: TokenInfo) => void; onCl
           ))}
           {!shown.length && lookup.state === "idle" && <p className="muted small picker-note">No match. Paste the token's contract address.</p>}
         </div>
-        <p className="fine picker-note">Any ERC-20 on Elysium. Always check the contract address.</p>
+        <p className="fine picker-note">Any ERC-20 on {where}. Always check the contract address.</p>
       </div>
     </div>
   );
@@ -258,7 +262,7 @@ function Ticket({
 
 // ───────────────────────── open in the room ─────────────────────────
 
-function Room() {
+function Room({ chainId }: { chainId?: number }) {
   const [open, setOpen] = useState<Rfq[] | null>(null);
   const [toks, setToks] = useState<Record<string, TokenInfo>>({});
   useEffect(() => {
@@ -267,9 +271,9 @@ function Room() {
       api.listRfqs().then(
         (r) => {
           if (!alive) return;
-          const live = r.filter((x) => x.status === "open" && x.expiresAt > Date.now() / 1000);
+          const live = r.filter((x) => x.status === "open" && x.expiresAt > Date.now() / 1000 && isHyperEvm(x.chainId) === isHyperEvm(chainId));
           setOpen(live);
-          for (const a of new Set(live.map((x) => x.token))) tokenInfo(a).then((t) => alive && setToks((s) => ({ ...s, [a]: t })), () => {});
+          for (const a of new Set(live.map((x) => x.token))) tokenInfo(a, chainId).then((t) => alive && setToks((s) => ({ ...s, [a]: t })), () => {});
         },
         () => alive && setOpen([]),
       );
@@ -279,7 +283,7 @@ function Room() {
       alive = false;
       clearInterval(id);
     };
-  }, []);
+  }, [chainId]);
   const now = Date.now() / 1000;
   const left = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.max(1, Math.floor(s / 60))}m`);
   return (
@@ -317,10 +321,62 @@ function Room() {
   );
 }
 
+// ───────────────────────── stocks: priced from their book on Hyperliquid ─────────────────────────
+
+/** A stock's live price from its HyperCore spot market (the markets list carries it), or null. */
+function useStockPrice(symbol: string | null): number | null {
+  const [px, setPx] = useState<number | null>(null);
+  useEffect(() => {
+    setPx(null);
+    if (!symbol) return;
+    let alive = true;
+    api.markets().then(
+      (rows) => alive && setPx(rows.find((r) => r.symbol === symbol)?.ref?.price ?? null),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
+  return px;
+}
+
+/** What the same size costs as a market order on the stock's own book on Hyperliquid, right now. */
+function BookImpact({ symbol, side, sizeUsd }: { symbol: string | null; side: "buy" | "sell"; sizeUsd: number | null }) {
+  const [q, setQ] = useState<StockQuote | null>(null);
+  useEffect(() => {
+    setQ(null);
+    if (!symbol || !sizeUsd || sizeUsd < 10) return;
+    let alive = true;
+    const t = setTimeout(() => api.stockQuote(symbol, side, sizeUsd).then((r) => alive && setQ(r), () => {}), 350);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [symbol, side, sizeUsd]);
+  if (!q || !sizeUsd) return null;
+  const pct = q.costPct;
+  const tone = !q.complete || pct >= 5 ? "hot" : pct >= 1 ? "warm" : "cool";
+  const money = (n: number) => `$${n >= 1000 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2)}`;
+  return (
+    <div className={`dex-impact ${tone}`} title="Walks the live order book for this size, fees included. Reference only.">
+      <span>
+        Same size as a market order on Hyperliquid's book:{" "}
+        <b>{!q.complete ? "more than the book holds right now" : `${pct < 10 ? pct.toFixed(2) : pct.toFixed(0)}% all in`}</b>
+        {q.complete && <i> (≈ {money((sizeUsd * pct) / 100)})</i>}
+      </span>
+      <span className="muted small">OTC fills at the price you agree, off the book. Read live from the {q.pair} book.</span>
+    </div>
+  );
+}
+
 // ───────────────────────── page ─────────────────────────
 
-export function Otc() {
+export function Otc({ stocks = false }: { stocks?: boolean }) {
   const params = new URLSearchParams(window.location.search);
+  // the stocks desk trades on HyperEVM; the token desk on Elysium (chainId left out, the server's default)
+  const chainId = stocks ? HYPEREVM_ID : undefined;
+  const known = stocks ? HYPEREVM_STOCKS : allMarkets();
   const [side, setSide] = useState<"buy" | "sell">(() => (params.get("side") === "sell" ? "sell" : "buy"));
   // /otc?usd=50000 or ?side=sell&amount=... (from the slippage calculator) prefills the size
   const [usd, setUsd] = useState(() => {
@@ -334,23 +390,26 @@ export function Otc() {
   const [pay, setPay] = useState<PaySymbol>("HYPE");
   const [token, setToken] = useState<TokenInfo | null>(null);
   // /otc?token=0x… (from the market board) or ?symbol=wNVDAx (from the stocks page) preselects the token
-  const fromStocks = params.get("chain") === "hyperevm";
   useEffect(() => {
     const t = params.get("token");
     const sym = params.get("symbol");
-    const addr = t && isAddress(t) ? t : sym ? allMarkets().find((m) => m.symbol.toLowerCase() === sym.toLowerCase())?.address : null;
-    if (addr) tokenInfo(getAddress(addr)).then(setToken, () => {});
+    const addr = t && isAddress(t) ? t : sym ? known.find((m) => m.symbol.toLowerCase() === sym.toLowerCase())?.address : null;
+    if (addr) tokenInfo(getAddress(addr), chainId).then(setToken, () => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [win, setWin] = useState(86400);
   const [picking, setPicking] = useState(false);
   const [partial, setPartial] = useState(true);
-  const market = useMarket(token?.address);
-  const payOpts = usePayOptions(["HYPE", "KNTQ"], token?.address);
+  // Elysium tokens are priced from their DEX pool; a stock from its own book on Hyperliquid
+  const market = useMarket(stocks ? null : token?.address);
+  const stockPx = useStockPrice(stocks ? (known.find((m) => m.address.toLowerCase() === token?.address.toLowerCase())?.symbol ?? null) : null);
+  const pxUsd = stocks ? stockPx : (market?.priceUsd ?? null);
+  const elysiumPay = usePayOptions(["HYPE", "KNTQ"], token?.address);
+  const payOpts = stocks ? { options: HYPEREVM_PAY } : elysiumPay;
   useKeepPayValid(pay, payOpts.options, setPay);
   const usdNum = Number(usd.replace(/[,\s$]/g, ""));
   const amtNum = Number(amount.replace(/[,\s]/g, ""));
-  const sellUsd = market?.priceUsd && amtNum > 0 ? amtNum * market.priceUsd : null;
+  const sellUsd = pxUsd && amtNum > 0 ? amtNum * pxUsd : null;
 
   const submit = useAction(async () => {
     if (!token) throw new Error("Select the token first.");
@@ -360,11 +419,11 @@ export function Otc() {
     if (side === "buy") {
       const v = Number(usd.replace(/[,\s$]/g, ""));
       if (!Number.isFinite(v) || v < 5) throw new Error("Minimum $5.");
-      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial };
+      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial, chainId };
     } else {
       const base = parseUnits(amount.replace(/[,\s]/g, "") || "0", token.decimals);
       if (base <= 0n) throw new Error("Enter how many tokens you are selling.");
-      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, allowPartial: partial };
+      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, allowPartial: partial, chainId };
     }
     const res = await api.createRfq(body);
     const link = `/bid/${res.id}#t=${res.manageToken}&k=${toUrl(keys.secretKey)}`;
@@ -373,29 +432,44 @@ export function Otc() {
     navigate(link);
   });
 
-  const pickKnown = (a: Address) => tokenInfo(getAddress(a)).then(setToken, () => {});
-  const quick = allMarkets().slice(0, 9);
+  const pickKnown = (a: Address) => tokenInfo(getAddress(a), chainId).then(setToken, () => {});
+  const quick = known.slice(0, 9);
   const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 0 : 2 })}`;
   const sizeText = side === "buy" ? (usdNum > 0 ? money(usdNum) : null) : amtNum > 0 ? `${amtNum.toLocaleString("en-US")} ${token?.symbol ?? ""}` : null;
   const sizeHint = side === "sell" && sellUsd ? `≈ ${money(sellUsd)}` : null;
 
   return (
     <div className="dk">
-      <PageHead
-        compact
-        slug="desk"
-        label="The desk · Elysium"
-        title="Name your size."
-        accent="Bots get nothing."
-        sub="Name the token, the amount and your terms. Makers see what you want; the prices they send back decrypt for you and nobody else."
-      />
-
-      {fromStocks && (
-        <p className="dk-note">
-          The HyperEVM stocks desk takes requests from agents through the SDK and the MCP server for now. Here you trade the same stock as its token on
-          Elysium. <Link to="/developers">Agents and the SDK</Link>
-        </p>
+      {stocks ? (
+        <PageHead
+          compact
+          slug="desk-stocks"
+          label="The desk · Stocks on HyperEVM"
+          title="Stocks in size."
+          accent="Nothing hits the tape."
+          sub="NVIDIA, the S&P 500, the Nasdaq 100 and more, as tokens on HyperEVM. Makers quote privately and hedge on Hyperliquid's own book; the prices decrypt for you alone."
+        />
+      ) : (
+        <PageHead
+          compact
+          slug="desk"
+          label="The desk · Elysium"
+          title="Name your size."
+          accent="Bots get nothing."
+          sub="Name the token, the amount and your terms. Makers see what you want; the prices they send back decrypt for you and nobody else."
+        />
       )}
+
+      <nav className="dk-desks" aria-label="Desk">
+        <Link to="/otc" className={stocks ? "" : "is-on"} aria-current={stocks ? undefined : "page"}>
+          <b>Tokens</b>
+          <span>on Elysium</span>
+        </Link>
+        <Link to="/otc/stocks" className={stocks ? "is-on" : ""} aria-current={stocks ? "page" : undefined}>
+          <b>Stocks</b>
+          <span>on HyperEVM</span>
+        </Link>
+      </nav>
 
       <div className="dk-grid">
         <form
@@ -424,9 +498,9 @@ export function Otc() {
               {token ? <TokenAvatar address={token.address} symbol={token.symbol} size={40} /> : <span className="dk-ph" />}
               <span className="nm">
                 <b>{token ? token.symbol : "Choose a token"}</b>
-                <span>{token ? token.name : "Search, or paste any contract on Elysium"}</span>
+                <span>{token ? token.name : stocks ? "Pick a stock, or paste its contract on HyperEVM" : "Search, or paste any contract on Elysium"}</span>
               </span>
-              {market?.priceUsd ? <span className="px rm-code">{money(market.priceUsd)}</span> : null}
+              {pxUsd ? <span className="px rm-code">{money(pxUsd)}</span> : null}
               <span className="chev" aria-hidden="true">
                 ▾
               </span>
@@ -466,7 +540,15 @@ export function Otc() {
             ) : (
               <p className="dk-hint rm-code">{sellUsd ? `≈ ${money(sellUsd)} at the market price` : token ? "Enter the number of tokens." : "Choose the token first."}</p>
             )}
-            <DexImpact side={side} sizeUsd={side === "buy" ? (usdNum > 0 ? usdNum : null) : sellUsd} market={market} />
+            {stocks ? (
+              <BookImpact
+                symbol={known.find((m) => m.address.toLowerCase() === token?.address.toLowerCase())?.symbol ?? null}
+                side={side}
+                sizeUsd={side === "buy" ? (usdNum > 0 ? usdNum : null) : sellUsd}
+              />
+            ) : (
+              <DexImpact side={side} sizeUsd={side === "buy" ? (usdNum > 0 ? usdNum : null) : sellUsd} market={market} />
+            )}
           </fieldset>
 
           <fieldset className="dk-step">
@@ -478,7 +560,7 @@ export function Otc() {
                 <span className="k">{side === "buy" ? "Pay with" : "Get paid in"}</span>
                 <div className="dk-chips">
                   {payOpts.options.map((p) => (
-                    <button type="button" key={p} className={pay === p ? "is-on" : ""} onClick={() => setPay(p)} title={PAY_TITLE[p]}>
+                    <button type="button" key={p} className={pay === p ? "is-on" : ""} onClick={() => setPay(p)} title={payTitle(p, chainId)}>
                       <img className="dk-chip-ic" src={payLogo(p)} alt="" width={18} height={18} />
                       {payLabel(p)}
                     </button>
@@ -514,18 +596,22 @@ export function Otc() {
             <kbd aria-hidden="true">↵</kbd>
           </button>
           <p className="dk-fine">
-            Non-custodial: nothing moves until you take a quote, then both legs swap atomically. Opening a request is free; 2% at settlement.
+            {stocks
+              ? "Non-custodial: nothing moves until you take a quote, then both legs swap atomically on HyperEVM. Opening a request is free; 2% at settlement, 1.5% paid in KNTQ."
+              : "Non-custodial: nothing moves until you take a quote, then both legs swap atomically. Opening a request is free; 2% at settlement."}
           </p>
         </form>
 
         <div className="dk-side-col">
           <Ticket side={side} token={token} sizeText={sizeText} sizeHint={sizeHint} pay={pay} win={win} partial={partial} />
-          <Room />
+          <Room chainId={chainId} />
         </div>
       </div>
 
       {picking && (
         <TokenPicker
+          chainId={chainId}
+          known={known}
           onClose={() => setPicking(false)}
           onPick={(t) => {
             setToken(t);

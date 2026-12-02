@@ -613,7 +613,7 @@ function Desks({ rows, markets }: { rows: ExploreRow[] | null; markets: MarketRo
             <span className="rm-code">pay in</span> HYPE · USDC <em>2%</em> KNTQ <em>1.5%</em>
           </div>
           <div className="h3-desk-cta">
-            <Link to="/otc?chain=hyperevm" className="h3-btn primary sm">
+            <Link to="/otc/stocks" className="h3-btn primary sm">
               Open the stocks desk
             </Link>
             <Link to="/stocks" className="h3-btn sm">

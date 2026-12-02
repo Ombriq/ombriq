@@ -37,7 +37,7 @@ const CSP = [
 ].join("; ");
 
 /** Every path the web app has a page for. Keep in step with route() in web/src/App.tsx. */
-const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/bridge", "/stocks", "/swap"]);
+const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/bridge", "/stocks", "/otc/stocks", "/swap"]);
 const PAGE_ROUTES = [/^\/bid\/[\w-]+$/, /^\/rfq\/[\w-]+$/, /^\/offer\/[\w-]+$/, /^\/receipt\/0x[0-9a-fA-F]{64}$/];
 export const appPath = (path: string) => {
   const p = path.length > 1 ? trimEnd(path, "/") : path;
@@ -154,16 +154,20 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     const rx = /^\/receipt\/(0x[0-9a-fA-F]{64})\/?$/.exec(rel);
     if (rx) {
       const origin = trimEnd(publicUrl, "/") || new URL(c.req.url).origin;
-      const card = `${origin}/api/receipts/${rx[1]}/card.png`;
+      // ?chain=999: settled on the HyperEVM stocks desk
+      const he = new URL(c.req.url).searchParams.get("chain") === "999";
+      const card = `${origin}/api/receipts/${rx[1]}/card.png${he ? "?chainId=999" : ""}`;
       const title = "Settled off the book on Ombriq";
-      const desc = "One fixed price, zero slippage, both legs swapped atomically on Elysium. See how it compares with a DEX market order.";
+      const desc = he
+        ? "One fixed price, zero slippage, both legs swapped atomically on HyperEVM, next to the stock's own book on Hyperliquid."
+        : "One fixed price, zero slippage, both legs swapped atomically on Elysium. See how it compares with a DEX market order.";
       html = html
         .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
         .replace(/(<meta property="og:title" content=")[^"]*/, `$1${title}`)
         .replace(/(<meta name="twitter:title" content=")[^"]*/, `$1${title}`)
         .replace(/(<meta property="og:description" content=")[^"]*/, `$1${desc}`)
         .replace(/(<meta name="twitter:description" content=")[^"]*/, `$1${desc}`)
-        .replace(/(<meta property="og:url" content=")[^"]*/, `$1${origin}${rel}`)
+        .replace(/(<meta property="og:url" content=")[^"]*/, `$1${origin}${rel}${he ? "?chain=999" : ""}`)
         .replace(/(<meta property="og:image" content=")[^"]*/, `$1${card}`)
         .replace(/(<meta name="twitter:image" content=")[^"]*/, `$1${card}`);
     }

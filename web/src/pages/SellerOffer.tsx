@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { api, withRetry, type Rfq, type ServerConfig } from "../lib/api.ts";
-import { connectWallet, ghostSupported, NO_GHOST, tokenInfo, type TokenInfo } from "../lib/chain.ts";
-import { ghostPayable, NO_GHOST_PAY } from "../lib/pay.ts";
+import { api, withRetry, type Rfq } from "../lib/api.ts";
+import { chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
+import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, seal, sideOf, unb64, type Offer } from "../lib/sealed.ts";
 import { BuyerAnswer } from "./BuyerAnswer.tsx";
 import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
@@ -15,7 +15,7 @@ import { toast } from "../lib/toast.tsx";
 export function SellerOffer({ id }: { id: string }) {
   const now = useNow();
   const [rfq, setRfq] = useState<Rfq | null>(null);
-  const [cfg, setCfg] = useState<ServerConfig | null>(null);
+  const [desk, setDesk] = useState<DeskInfo | null>(null);
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -31,41 +31,43 @@ export function SellerOffer({ id }: { id: string }) {
   const [offerAmount, setOfferAmount] = useState("");
   const [payout, setPayout] = useState("");
   const [message, setMessage] = useState("");
-  const market = useMarket(rfq?.token);
-  const payUsd = usePayUsd(rfq?.payToken);
+  // DEX reference prices are Elysium's; a HyperEVM stock has its HyperCore book instead (see /stocks)
+  const onElysium = !!rfq && !isHyperEvm(rfq.chainId);
+  const market = useMarket(onElysium ? rfq.token : null);
+  const payUsd = usePayUsd(onElysium ? rfq.payToken : null);
 
   useEffect(() => {
-    withRetry(() => Promise.all([api.getRfq(id), api.config()]), setLoadErr)
-      .then(async ([r, c]) => {
+    withRetry(() => api.getRfq(id), setLoadErr)
+      .then(async (r) => {
         setLoadErr(null);
         setRfq(r);
-        setCfg(c);
-        const [t, p] = await Promise.all([tokenInfo(r.token), tokenInfo(r.payToken)]);
+        const [d, t, p] = await Promise.all([deskFor(r.chainId), tokenInfo(r.token, r.chainId), tokenInfo(r.payToken, r.chainId)]);
+        setDesk(d);
         setTok(t);
         setPay(p);
-        void ghostSupported(r.token).then(setGhostOk);
+        void ghostSupported(r.token, r.chainId).then(setGhostOk);
       })
       .catch((e) => setLoadErr(`${e.message} Refresh the page to try again.`));
   }, [id]);
 
   const connect = useAction(async () => {
-    const { account } = await connectWallet();
+    const { account } = await connectWallet(rfq?.chainId);
     setWallet(account);
     if (!payout) setPayout(account);
   });
 
   const submit = useAction(async () => {
-    if (!rfq || !tok || !pay || !cfg) return;
+    if (!rfq || !tok || !pay || !desk) return;
     const seller = mode === "ghost" ? ghostAddr : wallet;
     if (!seller) throw new Error("Connect the wallet that holds the tokens.");
     if (!isAddress(payout)) throw new Error("Enter the address that should receive the payment.");
     const priceBase = parseUnits(price.replace(/,/g, ""), pay.decimals);
     if (priceBase <= 0n) throw new Error("Price must be above zero.");
-    const relayerFee =
-      mode === "ghost" ? BigInt(pay.symbol === "HYPE" ? cfg.relayer.minFee.hype : cfg.relayer.minFee.kntq) : 0n;
-    if (mode === "ghost" && !cfg.relayer.enabled) throw new Error("Veil delivery is unavailable: the relayer is offline.");
-    if (mode === "ghost" && !ghostPayable(rfq.payToken, cfg.kntq)) throw new Error(NO_GHOST_PAY());
-    if (mode === "ghost" && (await ghostSupported(rfq.token)) === false) throw new Error(NO_GHOST(tok.symbol));
+    if (mode === "ghost" && !desk.relayer?.enabled) throw new Error("Veil delivery is unavailable: the relayer is offline.");
+    const ghostFee = mode === "ghost" ? relayerMinFee(rfq.payToken, desk) : 0n;
+    if (ghostFee === null) throw new Error(NO_GHOST_PAY(desk));
+    const relayerFee = ghostFee;
+    if (mode === "ghost" && (await ghostSupported(rfq.token, rfq.chainId)) === false) throw new Error(NO_GHOST(tok.symbol));
 
     let amount = rfq.amount;
     const left = rfq.amount ? BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0") : null;
@@ -94,7 +96,7 @@ export function SellerOffer({ id }: { id: string }) {
     if (mode === "ghost") {
       offer.sig = await privateKeyToAccount(ghostKey).signMessage({ message: msg });
     } else {
-      const { wallet: w, account } = await connectWallet();
+      const { wallet: w, account } = await connectWallet(rfq.chainId);
       if (account !== getAddress(seller)) throw new Error(`Switch your wallet back to ${seller}.`);
       offer.sig = await w.signMessage({ account, message: msg });
     }
@@ -108,7 +110,7 @@ export function SellerOffer({ id }: { id: string }) {
   if (loadErr) return <p className="err">{loadErr}</p>;
   if (!rfq || !tok || !pay) return <p className="muted">Loading…</p>;
   // veil delivery needs a deal paid in HYPE or KNTQ, and a token with gasless approvals
-  const noGhost = cfg && !ghostPayable(rfq.payToken, cfg.kntq) ? NO_GHOST_PAY() : ghostOk === false ? NO_GHOST(tok.symbol) : null;
+  const noGhost = desk && !ghostPayable(rfq.payToken, desk) ? NO_GHOST_PAY(desk) : ghostOk === false ? NO_GHOST(tok.symbol) : null;
   if (sideOf(rfq) === "sell") return <BuyerAnswer rfq={rfq} tok={tok} pay={pay} />;
 
   const left = rfq.expiresAt - now;
@@ -130,6 +132,8 @@ export function SellerOffer({ id }: { id: string }) {
         <dl className="kv">
           <dt>Token</dt>
           <dd className="mono">{rfq.token}</dd>
+          <dt>Chain</dt>
+          <dd>{isHyperEvm(rfq.chainId) ? `${chainName(rfq.chainId)} · stocks desk` : chainName(rfq.chainId)}</dd>
           <dt>Buyer pays in</dt>
           <dd>{pay.symbol}</dd>
           <dt>Quotes so far</dt>

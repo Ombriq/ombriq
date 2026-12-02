@@ -77,6 +77,7 @@ The settings live on the server in `/opt/blockroom/src/deploy/.env` (mode 600), 
 | `WALLETCONNECT_PROJECT_ID` | optional, enables phone wallets |
 | `ALERT_WEBHOOK_URL` | optional but recommended: a Discord or Slack webhook. A message arrives when the relayer runs low on HYPE (below `LOW_HYPEREVM_HYPE`, default 0.05, or `LOW_ELYSIUM_HYPE`, default 0.02) and when it's back |
 | `BACKUP_EVERY_HOURS` / `BACKUP_KEEP` | database copies in `/data/backups` (default every 6 hours, newest 8 kept) |
+| `FEED_DISCORD_WEBHOOK_URL`, `FEED_TELEGRAM_BOT_TOKEN` + `FEED_TELEGRAM_CHAT_ID` | optional: the community feed. Each new request and settled deal goes to a Discord channel (its webhook) and/or a Telegram channel (a bot that is an admin there, the channel as `@name` or its id): size, token, pay token and the link, never a price or an address |
 | `BACKUP_S3_*`, `BACKUP_ENCRYPTION_KEY` | recommended: every copy also goes, gzipped and encrypted with AES-256-GCM, to S3-compatible storage off the VPS (Cloudflare R2, Backblaze B2, AWS S3). All of them or none; see `backend/.env.example`. `node scripts/new-backup-key.mjs` writes the key into `backend/.env` without printing it. `/api/health` shows `backups.lastOffsite` and why the last upload failed; a failure alerts `ALERT_WEBHOOK_URL` |
 | `INBOX_BATCH_WINDOW_MS` | how long a send waits to share an inbox post with others (default 800) |
 | `ELYSIUM_FALLBACK_RPCS` | other Elysium nodes for reads (default Montra's RPC) |

@@ -145,7 +145,7 @@ function SizeCheck({ m }: { m: MarketRow }) {
         </div>
       )}
       <div className="sk-cta">
-        <Link to={`/otc?symbol=${encodeURIComponent(m.symbol)}&chain=hyperevm`} className="btn primary">
+        <Link to={`/otc/stocks?symbol=${encodeURIComponent(m.symbol)}`} className="btn primary">
           Ask the desk for a price
         </Link>
         <Link to="/developers" className="btn">

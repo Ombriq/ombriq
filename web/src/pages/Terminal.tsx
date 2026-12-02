@@ -3,7 +3,7 @@ import { PageHead } from "../ui/PageHead.tsx";
 import { knownToken, type TokenIcon } from "../lib/tokens.ts";
 import { formatUnits, zeroAddress, type Address } from "viem";
 import { api, type Rfq } from "../lib/api.ts";
-import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
+import { isHyperEvm, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { sideOf } from "../lib/sealed.ts";
 import { exportBackup, importBackup, saved } from "../lib/store.ts";
 import { Copy, Link, short, useNow, usePoll } from "../lib/ui.tsx";
@@ -90,11 +90,11 @@ function LogoAvatar({ icon, size, side }: { icon: TokenIcon; size: number; side?
   );
 }
 
-function useTok(addr: Address) {
+function useTok(addr: Address, chainId?: number) {
   const [t, setT] = useState<TokenInfo | null>(null);
   useEffect(() => {
-    tokenInfo(addr).then(setT, () => {});
-  }, [addr]);
+    tokenInfo(addr, chainId).then(setT, () => {});
+  }, [addr, chainId]);
   return t;
 }
 
@@ -118,8 +118,9 @@ function Clock({ left, total }: { left: number; total: number }) {
 }
 
 function Row({ r, now }: { r: Rfq; now: number }) {
-  const tok = useTok(r.token);
-  const pay = useTok(r.payToken);
+  const tok = useTok(r.token, r.chainId);
+  const pay = useTok(r.payToken, r.chainId);
+  const stocksDesk = isHyperEvm(r.chainId);
   const side = sideOf(r);
   const left = r.expiresAt - now;
   const total = r.createdAt ? r.expiresAt - r.createdAt : 3600;
@@ -130,7 +131,10 @@ function Row({ r, now }: { r: Rfq; now: number }) {
         <TokenAvatar address={r.token} symbol={tok?.symbol} size={42} />
         <span className="nm">
           <b>{tok?.symbol ?? `${r.token.slice(0, 6)}…`}</b>
-          <span>{tok?.name && tok.name !== tok.symbol ? tok.name : `${r.token.slice(0, 6)}…${r.token.slice(-4)}`}</span>
+          <span>
+            {stocksDesk ? "HyperEVM · " : ""}
+            {tok?.name && tok.name !== tok.symbol ? tok.name : `${r.token.slice(0, 6)}…${r.token.slice(-4)}`}
+          </span>
         </span>
       </span>
       <span className={`bk-side ${side}`}>{side === "buy" ? "Buying" : "Selling"}</span>
@@ -174,7 +178,7 @@ export function Terminal() {
   useEffect(() => {
     for (const r of all) {
       if (symbols[r.token]) continue;
-      tokenInfo(r.token).then((t) => setSymbols((s) => ({ ...s, [r.token]: `${t.symbol} ${t.name}`.toLowerCase() })), () => {});
+      tokenInfo(r.token, r.chainId).then((t) => setSymbols((s) => ({ ...s, [r.token]: `${t.symbol} ${t.name}`.toLowerCase() })), () => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
@@ -197,7 +201,7 @@ export function Terminal() {
       <PageHead
         compact
         slug="requests"
-        label="Live requests · Elysium"
+        label="Live requests · Elysium + HyperEVM"
         title="Live flow."
         accent="Prices blacked out."
         sub="Everyone asking to buy or sell right now. Quote one with a price only the asker can decrypt, or open a request of your own."

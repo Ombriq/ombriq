@@ -45,7 +45,10 @@ function route(path: string) {
     case "/app":
       return <Terminal />;
     case "/otc":
-      return <Otc />;
+      // older links named the stocks desk with ?chain=hyperevm
+      return new URLSearchParams(window.location.search).get("chain") === "hyperevm" ? <Otc stocks /> : <Otc />;
+    case "/otc/stocks":
+      return <Otc stocks />;
     case "/trade":
       return <Trade />;
     case "/mine":
@@ -96,6 +99,7 @@ const TITLES: Record<string, string> = {
   "/markets": "Markets",
   "/stocks": "Stocks",
   "/otc": "OTC desk",
+  "/otc/stocks": "Stocks desk",
   "/app": "Open requests",
   "/trade": "Trade",
   "/swap": "Veil swap",

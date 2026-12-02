@@ -305,8 +305,9 @@ export function createMcpServer(agent: OtcAgent) {
 
   const rule = z.object({
     side: z.enum(["sell", "buy", "both"]).describe("sell: answer buy bids with offers. buy: answer sell listings with bids. both: a maker quoting both sides (use spreadPct)"),
-    token: z.string().describe("Listed symbol (NVDA, TSLA, OMBR…) or a 0x address"),
-    payWith: z.enum(["HYPE", "KNTQ", "PLATFORM", "any"]).optional(),
+    token: z.string().describe("Listed symbol (NVDA, TSLA, OMBR…) or a 0x address on the rule's chain"),
+    chain: z.enum(["elysium", "hyperevm"]).optional().describe("elysium (default) or hyperevm: the stocks desk, stocks priced from their Hyperliquid book"),
+    payWith: z.enum(["HYPE", "KNTQ", "USDC", "PLATFORM", "any"]).optional().describe("USDC on HyperEVM only, PLATFORM on Elysium only"),
     maxTotal: z.string().describe("Most tokens over the whole run, whole units"),
     maxPerDeal: z.string().describe("Most tokens per deal, whole units"),
     priceVsMarketPct: z.number().optional().describe("sell/buy rules: price against the token's DEX price, +5 = 5% above, -3 = 3% below"),

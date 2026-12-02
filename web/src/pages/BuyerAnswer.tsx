@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatUnits, getAddress, parseUnits } from "viem";
 import { api, type Rfq } from "../lib/api.ts";
-import { connectWallet, type TokenInfo } from "../lib/chain.ts";
+import { connectWallet, isHyperEvm, type TokenInfo } from "../lib/chain.ts";
 import { answerMessage, seal, unb64, type BuyerBid } from "../lib/sealed.ts";
 import { saved } from "../lib/store.ts";
 import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
@@ -16,11 +16,12 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
   const [message, setMessage] = useState("");
   const [part, setPart] = useState("");
   const remaining = rfq.amount ? BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0") : 0n;
-  const market = useMarket(rfq.token);
-  const payUsd = usePayUsd(rfq.payToken);
+  const onElysium = !isHyperEvm(rfq.chainId);
+  const market = useMarket(onElysium ? rfq.token : null);
+  const payUsd = usePayUsd(onElysium ? rfq.payToken : null);
 
   const connect = useAction(async () => {
-    const { account } = await connectWallet();
+    const { account } = await connectWallet(rfq.chainId);
     setWallet(account);
   });
 
@@ -37,7 +38,7 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
     } else if (rfq.partial) amount = remaining.toString();
     const bid: BuyerBid = { amount, price: priceBase.toString(), buyer: wallet, message: message.trim() || undefined };
     // Sign with the wallet the bid names, so the seller can tell it isn't a fake in someone else's name.
-    const { wallet: w, account } = await connectWallet();
+    const { wallet: w, account } = await connectWallet(rfq.chainId);
     if (account !== getAddress(wallet)) throw new Error(`Switch your wallet back to ${wallet}.`);
     bid.sig = await w.signMessage({ account, message: answerMessage(rfq.id, "sell", wallet, bid.amount, bid.price) });
     const res = await api.submitQuote(rfq.id, seal(bid, unb64(rfq.encPubKey)));

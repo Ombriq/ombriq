@@ -99,13 +99,62 @@ export async function hyperEvmClient(): Promise<PublicClient> {
   return l1Reader;
 }
 
+// ─────────────────────────── the desk's chains ───────────────────────────
+
+/** HyperEVM's chain id: the stocks desk trades there. */
+export const HYPEREVM_ID = 999;
+const HYPEREVM_EXPLORER = "https://hyperevmscan.io";
+
+/** One of the desk's chains as the server lists it (/health desks): Elysium for tokens, HyperEVM for stocks. */
+export type DeskInfo = NonNullable<ServerConfig["desks"]>[number];
+
+/** The desk's chains, Elysium first. An older server lists none: then Elysium alone, from the top-level fields. */
+export async function desks(): Promise<DeskInfo[]> {
+  const cfg = await api.config();
+  if (cfg.desks?.length) return cfg.desks;
+  return [
+    {
+      key: "elysium",
+      chainId: cfg.chainId,
+      name: cfg.network?.name ?? "Elysium",
+      rpcUrl: cfg.network?.rpcUrl ?? "/api/rpc",
+      explorer: cfg.network?.explorer ?? EXPLORER,
+      escrow: cfg.escrow,
+      feeVault: cfg.feeVault ?? null,
+      payTokens: (cfg.payTokens ?? []).map((p) => ({ ...p, feeBps: p.feeBps ?? 200 })),
+      relayer: cfg.relayer,
+      escrowCheck: cfg.escrowCheck ?? null,
+    },
+  ];
+}
+
+/** The desk on `chainId` (Elysium when omitted or unknown). */
+export async function deskFor(chainId?: number | null): Promise<DeskInfo> {
+  const all = await desks();
+  return all.find((d) => d.chainId === chainId) ?? all[0];
+}
+
+/** The desk whose escrow this is. Deals made on an earlier escrow stay on Elysium, where every earlier one lived. */
+export async function deskOfEscrow(escrow: Address): Promise<DeskInfo> {
+  const all = await desks();
+  return all.find((d) => d.escrow && d.escrow.toLowerCase() === escrow.toLowerCase()) ?? all[0];
+}
+
+/** Is `chainId` HyperEVM (the stocks desk)? */
+export const isHyperEvm = (chainId?: number | null) => chainId === HYPEREVM_ID;
+
+/** A chain's display name for copy: "Elysium" or "HyperEVM". */
+export const chainName = (chainId?: number | null) => (isHyperEvm(chainId) ? "HyperEVM" : "Elysium");
+
 let reader: PublicClient | null = null;
 
 /**
- * Reads always go to Elysium over HTTP, never through the visitor's wallet: a wallet sitting on another network
- * would read the wrong chain ("returned no data"). Elysium's own node first, then the desk's RPC.
+ * Reads always go over HTTP, never through the visitor's wallet: a wallet sitting on another network would read
+ * the wrong chain ("returned no data"). Elysium by default (its own node first, then the desk's RPC); HyperEVM
+ * when `chainId` names it.
  */
-export async function publicClient(): Promise<PublicClient> {
+export async function publicClient(chainId?: number | null): Promise<PublicClient> {
+  if (isHyperEvm(chainId)) return hyperEvmClient();
   if (reader) return reader;
   const cfg = await api.config();
   const urls = [...new Set([cfg.network?.nodeRpcUrl, absolute(cfg.network?.rpcUrl ?? "/api/rpc")].filter((u): u is string => !!u))];
@@ -127,6 +176,18 @@ export function verifyEscrow(escrow: Address): Promise<EscrowCheck> {
   let p = escrowChecks.get(k);
   if (!p) {
     p = (async () => {
+      const desk = await deskOfEscrow(escrow);
+      if (desk.key !== "elysium") {
+        // HyperEVM: its USDC is the full-fee pay token, KNTQ the discounted one, fees go to its own wallet
+        const [cfg, local] = await Promise.all([api.config(), publicClient(desk.chainId)]);
+        return checkEscrow(checkReader(desk.chainId, local), escrow, {
+          chainId: desk.chainId,
+          productName: cfg.productName ?? "Ombriq",
+          quoteToken: desk.payTokens.find((t) => !t.native && !t.discounted)?.address,
+          burnToken: desk.payTokens.find((t) => t.discounted)?.address,
+          feeRecipient: desk.feeVault ?? undefined,
+        });
+      }
       const [cfg, local] = await Promise.all([api.config(), publicClient()]);
       return checkEscrow(checkReader(cfg.chainId, local), escrow, {
         chainId: cfg.chainId,
@@ -164,23 +225,25 @@ export interface TokenInfo {
 
 const tokenCache = new Map<string, Promise<TokenInfo>>();
 
-export function tokenInfo(address: Address): Promise<TokenInfo> {
+/** A token's symbol, name and decimals, on Elysium or (with `chainId`) on HyperEVM. */
+export function tokenInfo(address: Address, chainId?: number | null): Promise<TokenInfo> {
   if (address === zeroAddress) return Promise.resolve({ address, symbol: "HYPE", name: "HYPE", decimals: 18 });
-  let p = tokenCache.get(address);
+  const hyper = isHyperEvm(chainId);
+  const key = `${hyper ? HYPEREVM_ID : "l2"}:${address.toLowerCase()}`;
+  let p = tokenCache.get(key);
   if (!p) {
     p = (async () => {
-      // Ask our server first: it reads the chain for us, so this works even when the
-      // visitor's own RPC is blocked.
-      // our server first (retry once: a fresh read can hit a lagging RPC node)
-      const viaServer = () => api.token(address);
+      // our server first: it reads the chain for us, so this works even when the visitor's own RPC is blocked
+      // (retry once: a fresh read can hit a lagging RPC node)
+      const viaServer = () => api.token(address, hyper ? HYPEREVM_ID : undefined);
       try {
         const t = await viaServer().catch(() => new Promise<Awaited<ReturnType<typeof viaServer>>>((r, j) => setTimeout(() => viaServer().then(r, j), 800)));
         if (t.isContract && t.symbol && t.decimals !== null) return { address, symbol: t.symbol, name: t.name ?? t.symbol, decimals: t.decimals };
-        if (!t.isContract) throw new Error("No token contract at this address on Elysium.");
+        if (!t.isContract) throw new Error(`No token contract at this address on ${chainName(chainId)}.`);
       } catch (e) {
         if ((e as Error).message.startsWith("No token contract")) throw e;
       }
-      const c = await publicClient();
+      const c = await publicClient(chainId);
       const [symbol, name, decimals] = await Promise.all([
         c.readContract({ address, abi: erc20Abi, functionName: "symbol" }),
         c.readContract({ address, abi: erc20Abi, functionName: "name" }).catch(() => ""),
@@ -188,8 +251,8 @@ export function tokenInfo(address: Address): Promise<TokenInfo> {
       ]);
       return { address, symbol, name: name || symbol, decimals };
     })();
-    p.catch(() => tokenCache.delete(address));
-    tokenCache.set(address, p);
+    p.catch(() => tokenCache.delete(key));
+    tokenCache.set(key, p);
   }
   return p;
 }
@@ -211,14 +274,13 @@ export async function dealState(escrow: Address, id: Hex): Promise<DealState> {
     const r = await api.dealState(escrow, id);
     return toState(r.status, r.buyerFunded, r.sellerFunded);
   } catch {
-    const c = await publicClient();
+    const c = await publicClient((await deskOfEscrow(escrow)).chainId);
     const [s, buyerFunded, sellerFunded] = await c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "deals", args: [id] });
     return toState(s, buyerFunded, sellerFunded);
   }
 }
 
-async function ensureAllowance(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], token: Address, spender: Address, amount: bigint) {
-  const c = await publicClient();
+async function ensureAllowance(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], c: PublicClient, token: Address, spender: Address, amount: bigint) {
   const owner = wallet.account.address;
   const current = await c.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, spender] });
   if (current >= amount) return;
@@ -226,12 +288,18 @@ async function ensureAllowance(wallet: Awaited<ReturnType<typeof connectWallet>>
   await waitLanded(c, hash);
 }
 
+/** The wallet and a reader on the chain of this escrow (Elysium's or HyperEVM's). */
+async function onEscrowChain(escrow: Address) {
+  const desk = await deskOfEscrow(escrow);
+  const [w, c] = await Promise.all([connectWallet(desk.chainId), publicClient(desk.chainId)]);
+  return { ...w, c, desk };
+}
+
 export async function buyerDeposit(escrow: Address, t: Terms) {
   await assertEscrow(escrow);
-  const { wallet, account } = await connectWallet();
+  const { wallet, account, c } = await onEscrowChain(escrow);
   if (account !== t.buyer) throw new Error(`Connect the buyer wallet ${t.buyer}`);
-  const c = await publicClient();
-  if (t.payToken !== zeroAddress) await ensureAllowance(wallet, t.payToken, escrow, t.price);
+  if (t.payToken !== zeroAddress) await ensureAllowance(wallet, c, t.payToken, escrow, t.price);
   const hash = await wallet.writeContract({
     address: escrow,
     abi: OtcEscrowAbi,
@@ -244,17 +312,15 @@ export async function buyerDeposit(escrow: Address, t: Terms) {
 
 export async function sellerDeposit(escrow: Address, t: Terms) {
   await assertEscrow(escrow);
-  const { wallet, account } = await connectWallet();
+  const { wallet, account, c } = await onEscrowChain(escrow);
   if (account !== t.seller) throw new Error(`Connect the seller wallet ${t.seller}`);
-  const c = await publicClient();
-  await ensureAllowance(wallet, t.token, escrow, t.amount);
+  await ensureAllowance(wallet, c, t.token, escrow, t.amount);
   const hash = await wallet.writeContract({ address: escrow, abi: OtcEscrowAbi, functionName: "depositTokens", args: [t] });
   return waitLanded(c, hash);
 }
 
 export async function refund(escrow: Address, t: Terms) {
-  const { wallet } = await connectWallet();
-  const c = await publicClient();
+  const { wallet, c } = await onEscrowChain(escrow);
   const hash = await wallet.writeContract({ address: escrow, abi: OtcEscrowAbi, functionName: "refund", args: [t] });
   return waitLanded(c, hash);
 }
@@ -290,16 +356,15 @@ function unauthorized(e: unknown): boolean {
   return false;
 }
 
-/** Main wallet sends the tokens to the one-time ghost wallet. */
-export async function fundGhost(token: Address, ghost: Address, amount: bigint) {
-  const { wallet } = await connectWallet();
-  const c = await publicClient();
+/** Main wallet sends the tokens to the one-time ghost wallet, on the deal's chain. */
+export async function fundGhost(token: Address, ghost: Address, amount: bigint, chainId?: number | null) {
+  const [{ wallet }, c] = await Promise.all([connectWallet(chainId ?? undefined), publicClient(chainId)]);
   const hash = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transfer", args: [ghost, amount] });
   return waitLanded(c, hash);
 }
 
-export async function balanceOf(token: Address, who: Address) {
-  const c = await publicClient();
+export async function balanceOf(token: Address, who: Address, chainId?: number | null) {
+  const c = await publicClient(chainId);
   return c.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [who] });
 }
 
@@ -317,12 +382,13 @@ const permitAbi = parseAbi([
 export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
   // the permit below lets the escrow take the ghost's tokens: only ever for Ombriq's escrow
   await assertEscrow(escrow);
-  const cfg = await api.config();
-  const relayer = cfg.relayer.address;
-  if (!cfg.relayer.enabled || !relayer) throw new Error("The relayer is offline. Deposit from a normal wallet instead.");
+  const [cfg, desk] = await Promise.all([api.config(), deskOfEscrow(escrow)]);
+  // each chain has its own relayer: the one on the escrow's chain submits the deposit
+  const relayer = desk.relayer?.address;
+  if (!desk.relayer?.enabled || !relayer) throw new Error("The relayer is offline. Deposit from a normal wallet instead.");
   const ghost = privateKeyToAccount(ghostKey);
   if (ghost.address !== t.seller) throw new Error("This ghost key doesn't match the deal's seller address.");
-  const c = await publicClient();
+  const c = await publicClient(desk.chainId);
 
   let name: string;
   let version = "1";
@@ -342,13 +408,13 @@ export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
     throw new Error(
       reverted
         ? "This token doesn't support gasless permits (EIP-2612). Use a normal deposit."
-        : "Couldn't reach Elysium to prepare the gasless deposit. Check your connection and try again.",
+        : `Couldn't reach ${desk.name} to prepare the gasless deposit. Check your connection and try again.`,
     );
   }
 
   const permitDeadline = t.deadline;
   const permitSig = await ghost.signTypedData({
-    domain: { name, version, chainId: cfg.chainId, verifyingContract: t.token },
+    domain: { name, version, chainId: desk.chainId, verifyingContract: t.token },
     types: {
       Permit: [
         { name: "owner", type: "address" },
@@ -364,7 +430,7 @@ export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
   const id = await c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "dealId", args: [t] });
   const sellerSig = await ghost.signTypedData({
     // the escrow's EIP-712 name is the product name it was deployed with
-    domain: { name: cfg.productName ?? "Ombriq", version: "1", chainId: cfg.chainId, verifyingContract: escrow },
+    domain: { name: cfg.productName ?? "Ombriq", version: "1", chainId: desk.chainId, verifyingContract: escrow },
     types: { Deposit: [{ name: "dealId", type: "bytes32" }, { name: "relayer", type: "address" }] },
     primaryType: "Deposit",
     message: { dealId: id, relayer },
@@ -389,15 +455,17 @@ export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
  * works when the visitor's RPC is blocked. null = couldn't tell right now.
  */
 const permitCache = new Map<string, Promise<boolean | null>>();
-export function ghostSupported(token: Address): Promise<boolean | null> {
-  let p = permitCache.get(token);
+export function ghostSupported(token: Address, chainId?: number | null): Promise<boolean | null> {
+  const hyper = isHyperEvm(chainId);
+  const key = `${hyper ? HYPEREVM_ID : "l2"}:${token.toLowerCase()}`;
+  let p = permitCache.get(key);
   if (!p) {
-    p = api.token(token).then(
+    p = api.token(token, hyper ? HYPEREVM_ID : undefined).then(
       (t) => (t.isContract ? t.permit : null),
       () => null,
     );
-    void p.then((v) => v === null && permitCache.delete(token));
-    permitCache.set(token, p);
+    void p.then((v) => v === null && permitCache.delete(key));
+    permitCache.set(key, p);
   }
   return p;
 }
@@ -405,11 +473,13 @@ export function ghostSupported(token: Address): Promise<boolean | null> {
 export const NO_GHOST = (symbol: string) =>
   `Veil delivery needs gasless approvals (EIP-2612), and ${symbol} doesn't have them. Deliver from your wallet instead.`;
 
-export const explorerTx = (h: Hex) => `${EXPLORER}/tx/${h}`;
-export const explorerAddr = (a: Address) => `${EXPLORER}/address/${a}`;
+/** A chain's block explorer: Elysium's, or HyperEVMScan for the stocks desk. */
+export const explorerOf = (chainId?: number | null) => (isHyperEvm(chainId) ? HYPEREVM_EXPLORER : EXPLORER);
+export const explorerTx = (h: Hex, chainId?: number | null) => `${explorerOf(chainId)}/tx/${h}`;
+export const explorerAddr = (a: Address, chainId?: number | null) => `${explorerOf(chainId)}/address/${a}`;
 
-/** Is this answer signed by the wallet it names? Plain wallets offline, smart wallets on-chain. */
-export async function verifyAnswerSig(address: Address, message: string, sig: unknown): Promise<boolean> {
+/** Is this answer signed by the wallet it names? Plain wallets offline, smart wallets on the request's chain. */
+export async function verifyAnswerSig(address: Address, message: string, sig: unknown, chainId?: number | null): Promise<boolean> {
   if (typeof sig !== "string" || !/^0x[0-9a-fA-F]+$/.test(sig)) return false;
   try {
     if (await verifyMessage({ address, message, signature: sig as Hex })) return true;
@@ -417,14 +487,14 @@ export async function verifyAnswerSig(address: Address, message: string, sig: un
     /* fall through */
   }
   try {
-    return await (await publicClient()).verifyMessage({ address, message, signature: sig as Hex });
+    return await (await publicClient(chainId)).verifyMessage({ address, message, signature: sig as Hex });
   } catch {
     return false;
   }
 }
 
-/** Balance of HYPE (address(0)) or an ERC-20. */
-export async function balanceOfAsset(asset: Address, who: Address): Promise<bigint> {
-  const c = await publicClient();
+/** Balance of HYPE (address(0)) or an ERC-20, on Elysium or (with `chainId`) HyperEVM. */
+export async function balanceOfAsset(asset: Address, who: Address, chainId?: number | null): Promise<bigint> {
+  const c = await publicClient(chainId);
   return asset === zeroAddress ? c.getBalance({ address: who }) : c.readContract({ address: asset, abi: erc20Abi, functionName: "balanceOf", args: [who] });
 }

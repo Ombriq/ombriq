@@ -87,6 +87,11 @@ ${faqHtml}`,
       description: "Open a private buy or sell request for any Elysium token. Size in USD or tokens, pay in HYPE or KNTQ, from $5.",
       body: `<h1>Name your size. Bots get nothing.</h1><p>Choose buy or sell, pick a token or paste any ERC-20 address on Elysium, set the amount in USD or tokens and how long makers have to reply. Opening a request is free and gives you a key link, the only way back into it.</p>`,
     },
+    "/otc/stocks": {
+      title: `Stocks desk · ${N}`,
+      description: "Trade tokenized stocks in size, privately: NVIDIA, the S&P 500, the Nasdaq 100 and more on HyperEVM, next to their order books on Hyperliquid. Pay in HYPE, USDC or KNTQ.",
+      body: `<h1>Stocks in size. Nothing hits the tape.</h1><p>Open a private buy or sell request for a tokenized stock on HyperEVM: wNVDAx, wSPYx, wQQQx, EQTSLA and more. Makers quote with prices only your key decrypts and can hedge on the stock's own spot book on Hyperliquid. Take a quote and both legs swap atomically through the HyperEVM escrow. Free to open; 2% at settlement, 1.5% paid in KNTQ.</p>`,
+    },
     "/trade": {
       title: `Trade OTC · ${N}`,
       description: "Buy or sell any Elysium token in size, privately. Paste a contract address, set the amount, and read quotes encrypted to your key. Settles atomically.",

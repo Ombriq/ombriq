@@ -12,6 +12,45 @@
 .dk-note a {
   color: var(--rm-cool);
 }
+/* which desk: tokens on Elysium, or stocks on HyperEVM */
+.dk-desks {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 4px;
+  justify-self: start;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--rm-bg-0);
+  border: 1px solid var(--rm-line);
+}
+.dk-desks a {
+  display: grid;
+  gap: 1px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  color: var(--rm-fg-3);
+  text-decoration: none;
+}
+.dk-desks a b {
+  color: var(--rm-fg-2);
+  font-size: var(--rm-t-md);
+}
+.dk-desks a span {
+  font-size: 12px;
+}
+.dk-desks a:hover b {
+  color: var(--rm-fg);
+}
+.dk-desks a.is-on {
+  background: var(--rm-bg-3);
+}
+.dk-desks a.is-on b {
+  color: var(--rm-fg);
+}
+.dk-desks a:focus-visible {
+  outline: 2px solid var(--rm-cool);
+  outline-offset: 2px;
+}
 .dk-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);

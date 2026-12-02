@@ -6,8 +6,8 @@ import { Link, navigate, short } from "../lib/ui.tsx";
 
 /** The pages people trade on, in the bar; everything else under More. */
 const MAIN: { to: string; label: string; match?: RegExp }[] = [
-  { to: "/otc", label: "OTC", match: /^\/(otc|app|bid|rfq|offer)/ },
-  { to: "/stocks", label: "Stocks" },
+  { to: "/otc", label: "OTC", match: /^\/(otc(?!\/stocks)|app|bid|rfq|offer)/ },
+  { to: "/stocks", label: "Stocks", match: /^\/(stocks|otc\/stocks)/ },
   { to: "/markets", label: "Markets", match: /^\/(markets|trade)/ },
   { to: "/swap", label: "Swap" },
   { to: "/bridge", label: "Bridge" },
@@ -152,7 +152,7 @@ export function RoomTop({ path }: { path: string }) {
 
 /** The footer: the name large, the whole site in four columns, and the desk's chains. */
 const FOOT: [string, [string, string][]][] = [
-  ["Trade", [["/otc", "The desk"], ["/app", "Open requests"], ["/stocks", "Stocks"], ["/markets", "Markets"], ["/swap", "Veil swap"], ["/bridge", "Bridge"]]],
+  ["Trade", [["/otc", "The desk"], ["/otc/stocks", "Stocks desk"], ["/app", "Open requests"], ["/stocks", "Stocks"], ["/markets", "Markets"], ["/swap", "Veil swap"], ["/bridge", "Bridge"]]],
   ["Yours", [["/mine", "Portfolio"], ["/refer", "Refer and earn"], ["/makers", "Become a maker"], ["/slippage", "Slippage calculator"]]],
   ["Read", [["/how", "How it works"], ["/security", "Security"], ["/docs", "Docs"], ["/stats", "Stats"], ["/roadmap", "Roadmap"]]],
   ["Build", [["/developers", "MCP server and SDK"], ["/api/openapi.json", "API reference"]]],

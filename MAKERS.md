@@ -39,8 +39,9 @@ Or write it yourself:
 | Field | Meaning |
 |---|---|
 | `side` | `"both"` quotes both sides as a maker. `"sell"` only answers buy bids, `"buy"` only answers sell listings. |
-| `token` | A listed symbol (`wNVDAx`, `EQTSLA`, `wSPYx`, `KNTQ`…) or any token's 0x address on Elysium. |
-| `payWith` | `HYPE`, `KNTQ`, `PLATFORM` (the platform token) or `any`. |
+| `token` | A listed symbol (`wNVDAx`, `EQTSLA`, `wSPYx`, `KNTQ`…) or any token's 0x address on the rule's chain. |
+| `chain` | Optional: `"elysium"` (default) or `"hyperevm"`, the stocks desk. On HyperEVM a stock is priced from its own spot book on Hyperliquid, and the wallet needs the stock, HYPE or USDC there, plus a little HYPE for gas. |
+| `payWith` | `HYPE`, `KNTQ`, `PLATFORM` (the platform token, Elysium only), `USDC` (HyperEVM only) or `any`. |
 | `spreadPct` | For `"both"`: sell this % above the DEX price and buy this % below it (above 0, at most 20). |
 | `priceVsMarketPct` | For `"sell"` or `"buy"`: price against the DEX price, `+2` = 2% above, `-2` = 2% below. |
 | `maxPerDeal` | Most tokens in one deal. |

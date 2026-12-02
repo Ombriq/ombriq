@@ -29,6 +29,7 @@ import { statsRoutes } from "./routes/stats.ts";
 import { marketRoutes } from "./routes/markets.ts";
 import { hypercoreRoutes } from "./routes/hypercore.ts";
 import { createHyperCore, type HyperCore } from "./hypercore/market.ts";
+import { startFeed, type FeedSend } from "./feed.ts";
 
 export interface Deps {
   cfg: Config;
@@ -80,6 +81,8 @@ export interface Deps {
   logos?: Logos;
   /** Hyperliquid's own order book for the listed stocks (defaults to the public info API) */
   hypercore?: HyperCore;
+  /** the public feed for community channels (feed.ts): new requests and settled deals, never a price */
+  feed?: FeedSend;
   now?: () => number; // unix seconds, injectable for tests
 }
 
@@ -100,5 +103,16 @@ export function createApp(deps: Deps) {
   statsRoutes(app, x);
   marketRoutes(app, x);
   hypercoreRoutes(app, x, deps.hypercore ?? createHyperCore());
+  if (deps.feed) {
+    startFeed(x.activity, deps.feed, {
+      site: x.cfg.publicUrl,
+      chainOf: (id) => {
+        const r = x.rfq(id);
+        return r ? x.deskOf(r).chainId : null;
+      },
+      hyperEvmId: x.desks.find((d) => d.key === "hyperevm")?.chainId ?? null,
+      tokenMeta: x.tokenMeta,
+    }, { log: (l) => console.warn(l) });
+  }
   return app;
 }

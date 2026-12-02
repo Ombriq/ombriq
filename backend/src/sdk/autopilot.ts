@@ -9,6 +9,9 @@
  * Safety first: dry-run unless the rules say `"live": true`; hard caps per deal and in total;
  * optional price floor and ceiling per token; no reference price → no answer; balance checked
  * before every answer. Nothing here can raise a limit by itself.
+ *
+ * A rule trades on one of the desk's chains: Elysium by default, or `"chain": "hyperevm"` for the stocks desk on
+ * HyperEVM, where a stock is priced from its own spot book on Hyperliquid and deals are paid in HYPE, USDC or KNTQ.
  */
 import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address } from "viem";
 import type { OtcAgent } from "./client.ts";
@@ -19,10 +22,15 @@ export interface AutopilotRule {
    * both: a maker quote on both sides of one token, `spreadPct` above the market when selling and below it when buying.
    */
   side: "sell" | "buy" | "both";
-  /** Token contract on Elysium, or a listed symbol like "wNVDAx" (resolved when the autopilot starts). */
+  /** Token contract on the rule's chain, or a listed symbol like "wNVDAx" (resolved when the autopilot starts). */
   token: string;
-  /** Which payment to accept (sell) or pay with (buy). Default: any. PLATFORM (the platform token) only where the server accepts it. */
-  payWith?: "HYPE" | "KNTQ" | "PLATFORM" | "any";
+  /** The desk's chain this rule trades on: "elysium" (default) or "hyperevm" (the stocks desk). */
+  chain?: "elysium" | "hyperevm";
+  /**
+   * Which payment to accept (sell) or pay with (buy). Default: any. PLATFORM (the platform token) only on Elysium
+   * where the server accepts it; USDC only on HyperEVM.
+   */
+  payWith?: "HYPE" | "KNTQ" | "USDC" | "PLATFORM" | "any";
   /** Most tokens to sell (or buy) over the whole run, whole tokens. */
   maxTotal: string;
   /** Most tokens per deal, whole tokens. */
@@ -59,6 +67,8 @@ export interface MarketQuote {
 
 type Posting = {
   id: string;
+  /** the chain the posting trades on (older servers leave it out: Elysium) */
+  chainId?: number;
   side?: "buy" | "sell";
   token: Address;
   payToken: Address;
@@ -79,7 +89,7 @@ export interface TickReport {
   totals: { rule: number; side: "sell" | "buy"; token: string; done: string; pending: string; left: string }[];
 }
 
-const RULE_KEYS = new Set(["side", "token", "payWith", "maxTotal", "maxPerDeal", "priceVsMarketPct", "spreadPct", "minPriceUsd", "maxPriceUsd", "payoutAddress"]);
+const RULE_KEYS = new Set(["side", "token", "chain", "payWith", "maxTotal", "maxPerDeal", "priceVsMarketPct", "spreadPct", "minPriceUsd", "maxPriceUsd", "payoutAddress"]);
 
 /** A one-sided rule, as the autopilot runs it (a `both` rule becomes one sell and one buy rule). */
 type SidedRule = AutopilotRule & { side: "sell" | "buy"; priceVsMarketPct: number };
@@ -101,7 +111,7 @@ export function expandRules(rules: AutopilotRule[]): SidedRule[] {
 }
 
 /** Caps and settled totals are tracked per side, token and payment, so they survive edits to the rule list. */
-const ruleKey = (r: SidedRule) => `${r.side}:${String(r.token).toLowerCase()}:${r.payWith ?? "any"}`;
+const ruleKey = (r: SidedRule) => `${r.chain === "hyperevm" ? "hyperevm:" : ""}${r.side}:${String(r.token).toLowerCase()}:${r.payWith ?? "any"}`;
 
 /** What the autopilot must remember across restarts: answers still in play (it owes a deposit once accepted) and what settled. */
 export interface LedgerData {
@@ -126,7 +136,10 @@ export function validateConfig(c: unknown): string[] {
     for (const k of Object.keys(r ?? {})) if (!RULE_KEYS.has(k)) out.push(`${at}: unknown field "${k}"`);
     if (r?.side !== "sell" && r?.side !== "buy" && r?.side !== "both") out.push(`${at}: side must be "sell", "buy" or "both"`);
     if (!isAddress(String(r?.token))) out.push(`${at}: token must be a contract address`);
-    if (r?.payWith && !["HYPE", "KNTQ", "PLATFORM", "any"].includes(r.payWith)) out.push(`${at}: payWith must be HYPE, KNTQ, PLATFORM or any`);
+    if (r?.chain !== undefined && r.chain !== "elysium" && r.chain !== "hyperevm") out.push(`${at}: chain must be "elysium" or "hyperevm"`);
+    if (r?.payWith && !["HYPE", "KNTQ", "USDC", "PLATFORM", "any"].includes(r.payWith)) out.push(`${at}: payWith must be HYPE, KNTQ, USDC, PLATFORM or any`);
+    else if (r?.payWith === "USDC" && r.chain !== "hyperevm") out.push(`${at}: USDC is paid on the HyperEVM desk only (add "chain": "hyperevm")`);
+    else if (r?.payWith === "PLATFORM" && r.chain === "hyperevm") out.push(`${at}: the platform token is paid on Elysium only`);
     for (const k of ["maxTotal", "maxPerDeal"] as const) if (!/^\d+(\.\d+)?$/.test(String(r?.[k])) || Number(r?.[k]) <= 0) out.push(`${at}: ${k} must be a positive number of tokens`);
     if (Number(r?.maxPerDeal) > Number(r?.maxTotal)) out.push(`${at}: maxPerDeal can't exceed maxTotal`);
     if (r?.side === "both") {
@@ -148,10 +161,13 @@ export function validateConfig(c: unknown): string[] {
 
 export interface AutopilotDeps {
   api: <T>(path: string) => Promise<T>;
-  quote: (token: Address) => Promise<MarketQuote>;
-  balanceOf: (asset: Address, who: Address) => Promise<bigint>;
-  decimals: (token: Address) => Promise<number>;
+  /** prices on Elysium, or (chainId given) on the HyperEVM desk */
+  quote: (token: Address, chainId?: number) => Promise<MarketQuote>;
+  balanceOf: (asset: Address, who: Address, chainId?: number) => Promise<bigint>;
+  decimals: (token: Address, chainId?: number) => Promise<number>;
   kntq: Address | null;
+  /** the HyperEVM stocks desk, when the server runs it: its chain id and ERC-20 pay tokens */
+  hyperEvm?: { chainId: number; usdc: Address; kntq: Address } | null;
   /** the platform token, when the server's escrow accepts it as payment */
   burnToken?: Address | null;
   now?: () => number;
@@ -201,9 +217,9 @@ export class Autopilot {
     this.deps.log?.(line);
   }
 
-  private async units(token: Address, whole: string) {
-    const d = await this.deps.decimals(token);
-    this.decCache.set(token.toLowerCase(), d);
+  private async units(token: Address, whole: string, chainId?: number) {
+    const d = await this.deps.decimals(token, chainId);
+    this.decCache.set(`${chainId ?? ""}:${token.toLowerCase()}`, d);
     return parseUnits(whole, d);
   }
 
@@ -271,27 +287,43 @@ export class Autopilot {
       const key = ruleKey(r);
       const token = getAddress(r.token);
       const want = r.side === "sell" ? "buy" : "sell"; // we answer the opposite side
+      // the rule's chain: Elysium (chainId left out) or the HyperEVM stocks desk
+      const he = r.chain === "hyperevm" ? (this.deps.hyperEvm ?? null) : null;
+      if (r.chain === "hyperevm" && !he) {
+        report.skipped.push(`rule ${i + 1}: this desk doesn't run the HyperEVM stocks desk`);
+        continue;
+      }
+      const chainId = he?.chainId;
       const { done, pending } = this.committed(key);
-      const maxTotal = await this.units(token, r.maxTotal);
-      const maxPer = await this.units(token, r.maxPerDeal);
+      const maxTotal = await this.units(token, r.maxTotal, chainId);
+      const maxPer = await this.units(token, r.maxPerDeal, chainId);
       let left = maxTotal - done - pending;
 
       for (const p of postings) {
         if (room <= 0 || left <= 0n) break;
+        if (he ? p.chainId !== he.chainId : this.deps.hyperEvm && p.chainId === this.deps.hyperEvm.chainId) continue; // another chain's posting
         if ((p.side ?? "buy") !== want || getAddress(p.token) !== token || p.status !== "open" || p.expiresAt <= now) continue;
         if (answered.has(p.id)) continue;
         const burnToken = this.deps.burnToken ?? null;
-        const pay =
-          p.payToken === zeroAddress
+        const pt = p.payToken === zeroAddress ? zeroAddress : getAddress(p.payToken);
+        const pay: "HYPE" | "KNTQ" | "USDC" | "PLATFORM" | null = he
+          ? pt === zeroAddress
             ? "HYPE"
-            : this.deps.kntq && getAddress(p.payToken) === getAddress(this.deps.kntq)
+            : pt === getAddress(he.usdc)
+              ? "USDC"
+              : pt === getAddress(he.kntq)
+                ? "KNTQ"
+                : null
+          : pt === zeroAddress
+            ? "HYPE"
+            : this.deps.kntq && pt === getAddress(this.deps.kntq)
               ? "KNTQ"
-              : burnToken && getAddress(p.payToken) === getAddress(burnToken)
+              : burnToken && pt === getAddress(burnToken)
                 ? "PLATFORM"
                 : null;
         if (!pay || (r.payWith && r.payWith !== "any" && r.payWith !== pay)) continue;
 
-        const q = await this.deps.quote(token).catch(() => ({ usd: null, hypeUsd: null, kntqUsd: null }));
+        const q = await this.deps.quote(token, chainId).catch(() => ({ usd: null, hypeUsd: null, kntqUsd: null }));
         if (!q.usd || q.usd <= 0) {
           report.skipped.push(`posting ${p.id}: no reference price for the token, not answering`);
           continue;
@@ -307,7 +339,7 @@ export class Autopilot {
         }
 
         // size: a fixed block must be taken whole unless it allows partial fills
-        const decimals = await this.deps.decimals(token);
+        const decimals = await this.deps.decimals(token, chainId);
         let amount: bigint;
         if (p.amount) {
           const full = BigInt(p.amount) - BigInt(p.filledAmount ?? "0");
@@ -325,27 +357,31 @@ export class Autopilot {
         const wholeTokens = Number(formatUnits(amount, decimals));
         const totalUsd = wholeTokens * perToken;
         // the price in what the deal is paid in: HYPE and KNTQ from the server's quote prices, the platform token at its market price
-        let payUsd: number | null = pay === "KNTQ" ? q.kntqUsd : pay === "HYPE" ? q.hypeUsd : null;
+        // USDC counts as a dollar; HYPE and KNTQ from the server's quote prices; the platform token at its market price
+        let payUsd: number | null = pay === "KNTQ" ? q.kntqUsd : pay === "HYPE" ? q.hypeUsd : pay === "USDC" ? 1 : null;
         if (pay === "PLATFORM") payUsd = (await this.deps.quote(burnToken!).catch(() => ({ usd: null }))).usd;
         const total = payUsd && payUsd > 0 ? totalUsd / payUsd : null;
         if (!total || !Number.isFinite(total) || total <= 0) {
           report.skipped.push(`posting ${p.id}: no ${pay} price to quote in ${pay}`);
           continue;
         }
+        const payDecimals = pay === "USDC" ? 6 : 18;
         const totalStr = total.toFixed(pay === "HYPE" ? 12 : 6);
 
-        // funds: what we'd hand over must already be in the wallet
+        // funds: what we'd hand over must already be in the wallet, on the rule's chain
         if (me) {
-          const asset = r.side === "sell" ? token : pay === "HYPE" ? zeroAddress : pay === "PLATFORM" ? getAddress(burnToken!) : getAddress(this.deps.kntq!);
-          const need = r.side === "sell" ? amount : parseUnits(totalStr, 18);
-          const have = await this.deps.balanceOf(asset, me).catch(() => 0n);
+          const payAsset =
+            pay === "HYPE" ? zeroAddress : pay === "PLATFORM" ? getAddress(burnToken!) : pay === "USDC" ? getAddress(he!.usdc) : getAddress(he ? he.kntq : this.deps.kntq!);
+          const asset = r.side === "sell" ? token : payAsset;
+          const need = r.side === "sell" ? amount : parseUnits(totalStr, payDecimals);
+          const have = await this.deps.balanceOf(asset, me, chainId).catch(() => 0n);
           if (have < need) {
             report.skipped.push(`posting ${p.id}: wallet doesn't hold enough to cover it`);
             continue;
           }
         }
 
-        const what = `${r.side === "sell" ? "offer" : "bid"} ${formatUnits(amount, decimals)} for ${totalStr} ${pay} (${r.priceVsMarketPct >= 0 ? "+" : ""}${r.priceVsMarketPct}% vs market) on posting ${p.id}`;
+        const what = `${r.side === "sell" ? "offer" : "bid"} ${formatUnits(amount, decimals)} for ${totalStr} ${pay} (${r.priceVsMarketPct >= 0 ? "+" : ""}${r.priceVsMarketPct}% vs market) on posting ${p.id}${he ? " (HyperEVM)" : ""}`;
         if (!this.live) {
           report.actions.push(`[dry run] would ${what}`);
           left -= amount;
@@ -369,7 +405,7 @@ export class Autopilot {
 
     this.rules.forEach((r, i) => {
       const { done, pending } = this.committed(ruleKey(r));
-      const dec = this.decCache.get(getAddress(r.token).toLowerCase());
+      const dec = this.decCache.get(`${r.chain === "hyperevm" ? (this.deps.hyperEvm?.chainId ?? "") : ""}:${getAddress(r.token).toLowerCase()}`);
       const f = (v: bigint) => (dec === undefined ? v.toString() : formatUnits(v, dec));
       report.totals.push({ rule: i + 1, side: r.side, token: r.token, done: f(done), pending: f(pending), left: (Number(r.maxTotal) - Number(f(done)) - Number(f(pending))).toString() });
     });
@@ -393,20 +429,61 @@ export class Autopilot {
 
 }
 
-/** An autopilot wired to the Ombriq API and chain through `agent`. Prices come from each token's deepest DEX pool. */
+/**
+ * An autopilot wired to the Ombriq API and chain through `agent`. Elysium tokens are priced from their deepest DEX
+ * pool; a HyperEVM stock from its own spot book on Hyperliquid (the price the desk's markets list carries).
+ */
 export async function createAutopilot(agent: OtcAgent, cfg: AutopilotConfig, log?: (line: string) => void, ledger?: Ledger) {
-  // rules may name tokens by symbol ("wNVDAx", "KNTQ"); the autopilot works on addresses
-  cfg = { ...cfg, rules: await Promise.all(cfg.rules.map(async (r) => ({ ...r, token: await agent.resolveToken(String(r.token)) }))) };
   const server = await agent.config();
+  const heDesk = server.desks?.find((d) => d.key === "hyperevm") ?? null;
+  const usdc = heDesk?.payTokens.find((t) => t.symbol === "USDC")?.address;
+  const heKntq = heDesk?.payTokens.find((t) => t.discounted)?.address;
+  const hyperEvm = heDesk && usdc && heKntq ? { chainId: heDesk.chainId, usdc: getAddress(usdc), kntq: getAddress(heKntq) } : null;
+
+  // HyperEVM stocks by symbol and address, from Hyperliquid's spot metadata as the server lists it
+  type Pairs = { pairs: { symbol: string; base: { evm?: { address: string } | null } }[] };
+  let stocks: Promise<{ symbol: string; address: Address }[]> | null = null;
+  const heStocks = () =>
+    (stocks ??= agent.get<Pairs>("/hypercore/pairs").then(
+      (r) => r.pairs.filter((p) => p.base.evm?.address).map((p) => ({ symbol: p.symbol, address: getAddress(p.base.evm!.address) })),
+      (e) => {
+        stocks = null;
+        throw e;
+      },
+    ));
+  const resolve = async (r: AutopilotRule): Promise<Address> => {
+    if (r.chain !== "hyperevm") return agent.resolveToken(String(r.token));
+    const t = String(r.token).trim().replace(/^\$/, "");
+    if (isAddress(t)) return getAddress(t);
+    const m = (await heStocks()).find((x) => x.symbol.toUpperCase() === t.toUpperCase());
+    if (!m) throw new Error(`Unknown HyperEVM stock "${r.token}". Listed: ${(await heStocks()).map((x) => x.symbol).join(", ")}. Any other token works by its 0x address.`);
+    return m.address;
+  };
+  // rules may name tokens by symbol ("wNVDAx", "KNTQ"); the autopilot works on addresses
+  cfg = { ...cfg, rules: await Promise.all(cfg.rules.map(async (r) => ({ ...r, token: await resolve(r) }))) };
+
+  type MarketView = { priceUsd: number | null; hypeUsd?: number | null; kntqUsd?: number | null };
   return new Autopilot(agent, cfg, {
     api: (path) => agent.get(path),
-    quote: async (token) => {
-      const m = await agent.get<{ priceUsd: number | null; hypeUsd?: number | null; kntqUsd?: number | null }>(`/token/${token}/market`);
+    quote: async (token, chainId) => {
+      if (hyperEvm && chainId === hyperEvm.chainId) {
+        // the stock's live price from its HyperCore book; HYPE and KNTQ in USD from the server's quote prices
+        const [list, rows, ref] = await Promise.all([
+          heStocks(),
+          agent.get<{ symbol: string; ref: { price: number } | null }[]>("/markets"),
+          server.kntq ? agent.get<MarketView>(`/token/${server.kntq}/market`) : Promise.resolve(null),
+        ]);
+        const sym = list.find((x) => x.address === getAddress(token))?.symbol;
+        const px = rows.find((m) => m.symbol === sym)?.ref?.price ?? null;
+        return { usd: px && px > 0 ? px : null, hypeUsd: ref?.hypeUsd ?? null, kntqUsd: ref?.kntqUsd ?? null };
+      }
+      const m = await agent.get<MarketView>(`/token/${token}/market`);
       return { usd: m.priceUsd, hypeUsd: m.hypeUsd ?? null, kntqUsd: m.kntqUsd ?? null };
     },
-    balanceOf: (asset, who) => agent.balanceOf(asset, who),
-    decimals: (token) => agent.decimalsOf(token),
+    balanceOf: (asset, who, chainId) => agent.balanceOf(asset, who, chainId),
+    decimals: (token, chainId) => agent.decimalsOf(token, chainId),
     kntq: server.kntq,
+    hyperEvm,
     burnToken: server.payTokens?.find((p) => p.feeBurned)?.address ?? null,
     log,
     ledger,

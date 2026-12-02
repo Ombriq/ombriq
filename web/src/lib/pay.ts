@@ -2,10 +2,17 @@ import { useEffect, useState } from "react";
 import { zeroAddress, type Address } from "viem";
 import { api } from "./api.ts";
 import { PLATFORM_TOKEN } from "./brand.tsx";
+import { isHyperEvm, type DeskInfo } from "./chain.ts";
 import { bundledLogo } from "./tokens.ts";
 
-/** What a deal can be paid in: native HYPE, KNTQ, or the platform token (once the server takes it; its fee is burned). */
-export type PaySymbol = "HYPE" | "KNTQ" | "PLATFORM";
+/**
+ * What a deal can be paid in. Elysium: native HYPE, KNTQ, or the platform token (its fee is burned). HyperEVM
+ * (stocks): native HYPE, USDC, or KNTQ at the discounted fee.
+ */
+export type PaySymbol = "HYPE" | "KNTQ" | "USDC" | "PLATFORM";
+
+/** The HyperEVM stocks desk's pay choices. */
+export const HYPEREVM_PAY: PaySymbol[] = ["HYPE", "USDC", "KNTQ"];
 
 /** The name to show for a pay choice ("PLATFORM" shows the token's own symbol). */
 export const payLabel = (p: PaySymbol | string) => (p === "PLATFORM" ? PLATFORM_TOKEN.symbol : p);
@@ -58,18 +65,41 @@ export function useKeepPayValid(pay: PaySymbol, options: PaySymbol[], setPay: (p
   }, [pay, key]);
 }
 
-/** Veil delivery (gasless relayed deposit) works only for deals paid in HYPE or KNTQ. */
-export function ghostPayable(payToken: Address, kntq: Address | null | undefined): boolean {
-  return payToken === zeroAddress || (!!kntq && payToken.toLowerCase() === kntq.toLowerCase());
+/**
+ * The relayer fee a veil delivery pays on this desk, in the deal's pay token, or null when its relayer doesn't
+ * take that token (it takes HYPE and KNTQ on Elysium, HYPE and USDC on HyperEVM).
+ */
+export function relayerMinFee(payToken: Address, desk: DeskInfo | null | undefined): bigint | null {
+  const r = desk?.relayer;
+  if (!r) return null;
+  if (payToken === zeroAddress) return BigInt(r.minFee.hype);
+  const sym = desk.payTokens.find((t) => t.address.toLowerCase() === payToken.toLowerCase())?.symbol.toLowerCase();
+  const fee = sym === "kntq" ? r.minFee.kntq : sym === "usdc" ? r.minFee.usdc : undefined;
+  return fee === undefined ? null : BigInt(fee);
 }
 
-/** Why the veil-delivery button is off on a deal paid in the platform token. */
-export const NO_GHOST_PAY = () => `Veil delivery works for deals paid in HYPE or KNTQ. On a deal paid in $${PLATFORM_TOKEN.symbol}, deliver from your wallet.`;
+/** Veil delivery (gasless relayed deposit) works only for deals paid in a token the desk's relayer takes as its fee. */
+export function ghostPayable(payToken: Address, desk: DeskInfo | null | undefined): boolean {
+  return relayerMinFee(payToken, desk) !== null;
+}
+
+/** Why the veil-delivery button is off for this pay token. */
+export const NO_GHOST_PAY = (desk?: DeskInfo | null) =>
+  isHyperEvm(desk?.chainId)
+    ? "Veil delivery works for deals paid in HYPE or USDC. On a deal paid in KNTQ, deliver from your wallet."
+    : `Veil delivery works for deals paid in HYPE or KNTQ. On a deal paid in $${PLATFORM_TOKEN.symbol}, deliver from your wallet.`;
 
 export const PAY_TITLE: Record<PaySymbol, string | undefined> = {
   HYPE: "Native HYPE on Elysium: a flat 2% fee",
   KNTQ: "Kinetiq's KNTQ: a flat 2% fee",
+  USDC: "USDC on HyperEVM: a flat 2% fee",
   get PLATFORM() {
     return `Pay in $${PLATFORM_TOKEN.symbol}: a flat 1.5% fee, burned on settlement`;
   },
 };
+
+/** The hover text for a pay choice on a desk's chain. */
+export function payTitle(p: PaySymbol, chainId?: number | null): string | undefined {
+  if (!isHyperEvm(chainId)) return PAY_TITLE[p];
+  return p === "HYPE" ? "Native HYPE on HyperEVM: a flat 2% fee" : p === "USDC" ? "USDC on HyperEVM: a flat 2% fee" : p === "KNTQ" ? "Kinetiq's KNTQ on HyperEVM: a discounted 1.5% fee" : undefined;
+}

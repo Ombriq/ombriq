@@ -274,7 +274,7 @@ function StockTable({ markets, q }: { markets: MarketRow[] | null; q: string }) 
                 <Link to={`/stocks?symbol=${m.symbol}`} className="rm-btn sm quick">
                   Trade
                 </Link>
-                <Link to={`/otc?symbol=${m.symbol}&chain=hyperevm`} className="rm-btn sm" aria-label={`Ask the desk for a price on ${m.symbol}`}>
+                <Link to={`/otc/stocks?symbol=${m.symbol}`} className="rm-btn sm" aria-label={`Ask the desk for a price on ${m.symbol}`}>
                   OTC
                 </Link>
               </span>

@@ -6,6 +6,7 @@ import {
   balanceOf,
   buyerDeposit,
   dealState,
+  deskOfEscrow,
   explorerAddr,
   fundGhost,
   ghostDeposit,
@@ -57,30 +58,40 @@ export function DealPanel({
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
   const [fees, setFees] = useState<{ protocol: bigint; referrer: bigint; proceeds: bigint } | null>(null);
+  // the escrow says which chain the deal lives on: Elysium's, or HyperEVM's for the stocks desk
+  const [chainId, setChainId] = useState<number | null>(null);
 
   useEffect(() => {
-    tokenInfo(terms.token).then(setTok, () => {});
-    tokenInfo(terms.payToken).then(setPay, () => {});
-    publicClient()
-      .then((c) => c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "quoteSettlement", args: [terms] }))
-      .then(([protocol, referrer, proceeds]) => setFees({ protocol, referrer, proceeds }), () => {});
+    let alive = true;
+    void deskOfEscrow(escrow).then(async (d) => {
+      if (!alive) return;
+      setChainId(d.chainId);
+      tokenInfo(terms.token, d.chainId).then((t) => alive && setTok(t), () => {});
+      tokenInfo(terms.payToken, d.chainId).then((t) => alive && setPay(t), () => {});
+      const c = await publicClient(d.chainId);
+      const [protocol, referrer, proceeds] = await c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "quoteSettlement", args: [terms] });
+      if (alive) setFees({ protocol, referrer, proceeds });
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [escrow, terms]);
 
   const state = usePoll(() => dealState(escrow, dealId), 4000, [escrow, dealId]);
   const ghost = ghostKey ? privateKeyToAccount(ghostKey).address : null;
-  const ghostBal = usePoll(() => (ghost ? balanceOf(terms.token, ghost) : Promise.resolve(0n)), 6000, [ghost, terms.token]);
+  const ghostBal = usePoll(() => (ghost && chainId !== null ? balanceOf(terms.token, ghost, chainId) : Promise.resolve(0n)), 6000, [ghost, terms.token, chainId]);
 
   const [tx, setTx] = useState<Hex | null>(null);
   const act = useAction(async (kind: "buy" | "sell" | "fund" | "ghost" | "refund") => {
     // Never move tokens into a one-time wallet that can't do the gasless deposit afterwards.
-    if (kind === "fund" && (await ghostSupported(terms.token)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
+    if (kind === "fund" && (await ghostSupported(terms.token, chainId)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
     const r =
       kind === "buy"
         ? await buyerDeposit(escrow, terms)
         : kind === "sell"
           ? await sellerDeposit(escrow, terms)
           : kind === "fund"
-            ? await fundGhost(terms.token, ghost!, terms.amount - (ghostBal.data ?? 0n))
+            ? await fundGhost(terms.token, ghost!, terms.amount - (ghostBal.data ?? 0n), chainId)
             : kind === "ghost"
               ? await ghostDeposit(escrow, terms, ghostKey!)
               : await refund(escrow, terms);
@@ -192,7 +203,7 @@ export function DealPanel({
           </dd>
           <dt>Contract</dt>
           <dd>
-            <a href={explorerAddr(escrow)} target="_blank" rel="noreferrer" className="mono">
+            <a href={explorerAddr(escrow, chainId)} target="_blank" rel="noreferrer" className="mono">
               {short(escrow)}
             </a>
           </dd>
@@ -269,7 +280,7 @@ export function DealPanel({
           {receiptTx && (
             <>
               {" "}
-              <Link to={`/receipt/${receiptTx}`}>View receipt ↗</Link>
+              <Link to={`/receipt/${receiptTx}${chainId === 999 ? "?chain=999" : ""}`}>View receipt ↗</Link>
             </>
           )}
         </p>
@@ -290,7 +301,7 @@ export function DealPanel({
       {tx && (
         <p className="ok">
           Confirmed:{" "}
-          <a href={explorerTx(tx)} target="_blank" rel="noreferrer" className="mono">
+          <a href={explorerTx(tx, chainId)} target="_blank" rel="noreferrer" className="mono">
             {short(tx)}
           </a>
         </p>

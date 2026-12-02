@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
 import { formatUnits, getAddress, isAddress, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { api, ApiError, withRetry, type DealInfo, type Fills, type Maker, type Rfq, type SealedQuote, type ServerConfig } from "../lib/api.ts";
-import { balanceOfAsset, connectWallet, ghostSupported, NO_GHOST, termsFromJson, termsToJson, tokenInfo, verifyAnswerSig, type Terms, type TokenInfo } from "../lib/chain.ts";
-import { ghostPayable, NO_GHOST_PAY } from "../lib/pay.ts";
+import { api, ApiError, withRetry, type DealInfo, type Fills, type Maker, type Rfq, type SealedQuote } from "../lib/api.ts";
+import { balanceOfAsset, chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, termsFromJson, termsToJson, tokenInfo, verifyAnswerSig, type DeskInfo, type Terms, type TokenInfo } from "../lib/chain.ts";
+import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, fromUrl, hashParams, keysFromSecret, sideOf, unseal, type BuyerBid as BuyerBidMsg, type Offer } from "../lib/sealed.ts";
 import { referral, saved } from "../lib/store.ts";
 import { Copy, Err, fmtAmount, fmtLeft, Pill, short, useAction, useNow, usePoll } from "../lib/ui.tsx";
@@ -38,7 +38,7 @@ export function BuyerBid({ id }: { id: string }) {
   const [ghostKey, setGhostKey] = useState<Hex | undefined>(() => (params.get("g") as Hex | null) ?? undefined);
   const now = useNow();
   const [rfq, setRfq] = useState<Rfq | null>(null);
-  const [cfg, setCfg] = useState<ServerConfig | null>(null);
+  const [desk, setDesk] = useState<DeskInfo | null>(null);
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
   const [deal, setDeal] = useState<DealInfo | null>(null);
@@ -51,14 +51,15 @@ export function BuyerBid({ id }: { id: string }) {
   const [payout, setPayout] = useState("");
 
   useEffect(() => {
-    withRetry(() => Promise.all([api.getRfq(id), api.config()]), setErr)
-      .then(async ([r, c]) => {
+    withRetry(() => api.getRfq(id), setErr)
+      .then(async (r) => {
         setErr(null);
         setRfq(r);
-        setCfg(c);
-        setTok(await tokenInfo(r.token));
-        setPay(await tokenInfo(r.payToken));
-        if (sideOf(r) === "sell") void ghostSupported(r.token).then(setGhostOk);
+        // the request's own chain: Elysium, or HyperEVM for the stocks desk
+        setDesk(await deskFor(r.chainId));
+        setTok(await tokenInfo(r.token, r.chainId));
+        setPay(await tokenInfo(r.payToken, r.chainId));
+        if (sideOf(r) === "sell") void ghostSupported(r.token, r.chainId).then(setGhostOk);
         if (r.partial) setFills(await api.deals(id, token));
         else if (r.status === "accepted") setDeal(await api.getDeal(id, token));
       })
@@ -66,8 +67,10 @@ export function BuyerBid({ id }: { id: string }) {
   }, [id, token]);
 
   const side = rfq ? sideOf(rfq) : "buy";
-  const market = useMarket(rfq?.token);
-  const payUsd = usePayUsd(rfq?.payToken);
+  // DEX reference prices are Elysium's; a HyperEVM stock has its HyperCore book instead (see /stocks)
+  const onElysium = !!rfq && !isHyperEvm(rfq.chainId);
+  const market = useMarket(onElysium ? rfq.token : null);
+  const payUsd = usePayUsd(onElysium ? rfq.payToken : null);
   const role = side === "buy" ? "buyer" : "seller";
 
   const quotes = usePoll(
@@ -118,10 +121,10 @@ export function BuyerBid({ id }: { id: string }) {
       if (checks[a.q.id]) continue;
       const who = getAddress(a.from);
       Promise.all([
-        verifyAnswerSig(who, answerMessage(id, side, who, a.amount, a.price.toString()), (a.raw as { sig?: unknown }).sig),
+        verifyAnswerSig(who, answerMessage(id, side, who, a.amount, a.price.toString()), (a.raw as { sig?: unknown }).sig, rfq.chainId),
         a.ghost
           ? Promise.resolve(null) // a one-time wallet is only funded after acceptance
-          : (side === "buy" ? balanceOfAsset(rfq.token, who).then((b) => b >= BigInt(a.amount)) : balanceOfAsset(rfq.payToken, who).then((b) => b >= a.price)).catch(
+          : (side === "buy" ? balanceOfAsset(rfq.token, who, rfq.chainId).then((b) => b >= BigInt(a.amount)) : balanceOfAsset(rfq.payToken, who, rfq.chainId).then((b) => b >= a.price)).catch(
               () => null,
             ),
       ])
@@ -145,7 +148,7 @@ export function BuyerBid({ id }: { id: string }) {
   const { address: walletAddr, isConnected: walletOn } = useAccount();
   const needsWallet = side === "buy" || !ghost;
   const connect = useAction(async () => {
-    await connectWallet();
+    await connectWallet(rfq?.chainId);
   });
   const accept = useAction(async (a: Answer) => {
     if (!rfq) return;
@@ -163,7 +166,7 @@ export function BuyerBid({ id }: { id: string }) {
 
     if (side === "buy") {
       const o = a.raw as Offer;
-      const { account } = await connectWallet();
+      const { account } = await connectWallet(rfq.chainId);
       terms = {
         buyer: account,
         seller: getAddress(o.seller),
@@ -183,12 +186,13 @@ export function BuyerBid({ id }: { id: string }) {
       let seller: Address;
       let relayerFee = 0n;
       if (ghost) {
-        if (!cfg?.relayer.enabled) throw new Error("Veil delivery is unavailable: the relayer is offline.");
-        if (!ghostPayable(rfq.payToken, cfg.kntq)) throw new Error(NO_GHOST_PAY());
-        if ((await ghostSupported(rfq.token)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
+        if (!desk?.relayer?.enabled) throw new Error("Veil delivery is unavailable: the relayer is offline.");
+        const fee = relayerMinFee(rfq.payToken, desk);
+        if (fee === null) throw new Error(NO_GHOST_PAY(desk));
+        if ((await ghostSupported(rfq.token, rfq.chainId)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
         const key = ghostKey ?? generatePrivateKey();
         seller = privateKeyToAccount(key).address;
-        relayerFee = BigInt(rfq.payToken === zeroAddress ? cfg.relayer.minFee.hype : cfg.relayer.minFee.kntq);
+        relayerFee = fee;
         // Put the one-time key in this page's link before telling the server anything,
         // so reloading or reopening the saved link never loses it.
         const p = hashParams();
@@ -198,7 +202,7 @@ export function BuyerBid({ id }: { id: string }) {
         saved.addBid({ id, side: "sell", link, token: tok?.symbol ?? "", createdAt: Date.now() });
         setGhostKey(key);
       } else {
-        seller = (await connectWallet()).account;
+        seller = (await connectWallet(rfq.chainId)).account;
       }
       terms = {
         buyer: getAddress(b.buyer),
@@ -247,7 +251,7 @@ export function BuyerBid({ id }: { id: string }) {
       ? `Selling ${sizeText} off the book, paid in ${pay.symbol}. Quotes are encrypted to me; both legs swap atomically on chain.`
       : `Buying ${sizeText} off the book, paid in ${pay.symbol}. Quotes are encrypted to me; both legs swap atomically on chain.`;
   const shareOnX = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(`${window.location.origin}/rfq/${id}`)}`;
-  const noGhost = cfg && !ghostPayable(rfq.payToken, cfg.kntq) ? NO_GHOST_PAY() : ghostOk === false ? NO_GHOST(tok.symbol) : null;
+  const noGhost = desk && !ghostPayable(rfq.payToken, desk) ? NO_GHOST_PAY(desk) : ghostOk === false ? NO_GHOST(tok.symbol) : null;
 
   const left = rfq.expiresAt - now;
   const others = side === "buy" ? "sellers" : "buyers";
@@ -267,6 +271,7 @@ export function BuyerBid({ id }: { id: string }) {
             <Pill tone={rfq.status === "accepted" ? "ok" : "muted"}>{rfq.status}</Pill>
           )}
         </div>
+        {isHyperEvm(rfq.chainId) && <p className="muted small">Stocks desk · trades and settles on {chainName(rfq.chainId)}.</p>}
         <p className="muted">
           This page is your key. Keep the link private: anyone with it can take {answerNoun} on your behalf
           {ghostKey ? " and controls your one-time wallet" : ""}. <Copy text={window.location.href} label="Copy key link" />

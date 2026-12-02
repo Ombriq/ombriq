@@ -40,6 +40,22 @@ export const MARKETS: KnownToken[] = [
 export const PAY_TOKENS: KnownToken[] = [
   { symbol: "HYPE", name: "HYPE", address: "0x0000000000000000000000000000000000000000", kind: "pay", icon: { img: "/tokens/hype.png", bg: "#0b0d0e" }, decimals: 18 },
   { symbol: "KNTQ", name: "Kinetiq", address: "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0", kind: "pay", icon: { img: "/tokens/kntq.png", bg: "#0b0d0e" }, decimals: 18 },
+  // HyperEVM's pay tokens besides HYPE: the stocks desk takes USDC (2%) and KNTQ (1.5%)
+  { symbol: "USDC", name: "USD Coin", address: "0xb88339CB7199b77E23DB6E890353E22632Ba630f", kind: "pay", icon: { img: "/tokens/usdc.png", bg: "#0b0d0e" }, decimals: 6 },
+  { symbol: "KNTQ", name: "Kinetiq", address: "0x000000000000780555bD0BCA3791f89f9542c2d6", kind: "pay", icon: { img: "/tokens/kntq.png", bg: "#0b0d0e" }, decimals: 18 },
+];
+
+/**
+ * The same stocks as ERC-20s on HyperEVM (chain 999), linked to their spot markets on HyperCore: what the HyperEVM
+ * stocks desk trades. Addresses are each pair's HyperEVM contract as Hyperliquid's spot metadata lists it.
+ */
+export const HYPEREVM_STOCKS: KnownToken[] = [
+  { symbol: "wNVDAx", name: "NVIDIA xStock", address: "0xa8ddb5Cd96b5222AFe198316E9A57CAA642850D5", kind: "stock", icon: { img: "/tokens/wnvdax.png", bg: "#0b0d0e" } },
+  { symbol: "wSPYx", name: "S&P 500 xStock", address: "0xE7E553Cd128F0011777323A0b44a7b96EA1CB540", kind: "etf", icon: { img: "/tokens/wspyx.png", bg: "#0b0d0e" } },
+  { symbol: "wQQQx", name: "Nasdaq 100 xStock", address: "0x4C1AE29c159838fC1b224636E28E086EB69101f7", kind: "etf", icon: { img: "/tokens/wqqqx.png", bg: "#0b0d0e" } },
+  { symbol: "EQTSLA", name: "Tesla (EQX)", address: "0x883DAd2Aa97175c0D1569E1de61204ac47b2b8fb", kind: "stock", icon: { img: "/tokens/eqtsla.png", bg: "#0b0d0e" } },
+  { symbol: "EQSPCX", name: "SPCX (EQX)", address: "0xF115FF708A795cD0E06531Dec57ed716138bE8BD", kind: "stock", icon: { img: "/tokens/eqspcx.png", bg: "#0b0d0e" } },
+  { symbol: "EQANT", name: "ANT (EQX)", address: "0x5FC54614BC8bC9ab519fF6Ea8E0Fd56e7859F242", kind: "stock", icon: { img: "/tokens/eqant.png", bg: "#0b0d0e" } },
 ];
 
 /** The platform token's entry, once the server has reported its address. */
@@ -54,7 +70,7 @@ export function allMarkets(): KnownToken[] {
   return p ? [p, ...MARKETS] : MARKETS;
 }
 
-const BY_ADDRESS = new Map([...PAY_TOKENS, ...MARKETS].map((t) => [t.address.toLowerCase(), t]));
+const BY_ADDRESS = new Map([...PAY_TOKENS, ...MARKETS, ...HYPEREVM_STOCKS].map((t) => [t.address.toLowerCase(), t]));
 
 export function knownToken(address: string | undefined | null): KnownToken | undefined {
   if (!address) return undefined;

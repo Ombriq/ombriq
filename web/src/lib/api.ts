@@ -33,6 +33,20 @@ export interface ServerConfig {
   relayer: { enabled: boolean; address: Address | null; minFee: { hype: string; kntq: string }; sendMode?: "inbox" | "direct" };
   /** what deals can be paid in: HYPE, KNTQ and (once live) the platform token, whose fee is burned */
   payTokens?: { symbol: string; address: Address; decimals: number; feeBps?: number; feeBurned?: boolean; native?: boolean }[];
+  /** every chain the desk trades on, Elysium first: tokens there, tokenized stocks on HyperEVM (999) */
+  desks?: {
+    key: "elysium" | "hyperevm";
+    chainId: number;
+    name: string;
+    rpcUrl: string;
+    explorer: string;
+    escrow: Address | null;
+    feeVault: Address | null;
+    payTokens: { symbol: string; address: Address; decimals: number; feeBps: number; native?: boolean; discounted?: boolean; feeBurned?: boolean }[];
+    /** this chain's veil-delivery relayer; minFee per fee token: hype and kntq on Elysium, hype and usdc on HyperEVM */
+    relayer: { enabled: boolean; address: Address | null; minFee: { hype: string; kntq?: string; usdc?: string } } | null;
+    escrowCheck: { address: Address; code: boolean; ok: boolean; problems: string[] } | null;
+  }[];
 }
 
 export interface Rfq {
@@ -52,6 +66,8 @@ export interface Rfq {
   quoteCount: number;
   /** several answers can each fill part of it */
   partial?: boolean;
+  /** the chain it trades on: Elysium (99901) or HyperEVM (999, tokenized stocks) */
+  chainId?: number;
   filled?: number;
   /** token base units already covered by accepted fills (fixed-size postings) */
   filledAmount?: string | null;
@@ -352,7 +368,7 @@ export interface MarketChart {
 }
 
 /** what a posting is paid in: native HYPE, KNTQ, or the platform token */
-export type PayChoice = "HYPE" | "KNTQ" | "PLATFORM";
+export type PayChoice = "HYPE" | "KNTQ" | "USDC" | "PLATFORM";
 
 let cfgPromise: Promise<ServerConfig> | null = null;
 
@@ -376,6 +392,8 @@ export const api = {
     encPubKey: string;
     note?: string;
     allowPartial?: boolean;
+    /** omitted: Elysium. 999: the HyperEVM stocks desk */
+    chainId?: number;
   }) => req<{ id: string; manageToken: string; expiresAt: number }>("POST", "/rfqs", body),
   cancelRfq: (id: string, t: string) => req<{ ok: true }>("POST", `/rfqs/${id}/cancel`, {}, t),
   listQuotes: (id: string, t: string) => req<SealedQuote[]>("GET", `/rfqs/${id}/quotes`, undefined, t),
@@ -392,13 +410,13 @@ export const api = {
       undefined,
       t,
     ),
-  token: (address: string) =>
+  token: (address: string, chainId?: number) =>
     req<{ address: Address; isContract: boolean; name: string | null; symbol: string | null; decimals: number | null; permit: boolean }>(
       "GET",
-      `/token/${address}`,
+      chainId ? `/token/${address}?chainId=${chainId}` : `/token/${address}`,
     ),
   tokenMarket: (address: string) => req<TokenMarket>("GET", `/token/${address}/market`),
-  receipt: (tx: string) => req<DealReceipt>("GET", `/receipts/${tx}`),
+  receipt: (tx: string, chainId?: number) => req<DealReceipt>("GET", chainId ? `/receipts/${tx}?chainId=${chainId}` : `/receipts/${tx}`),
   dealReceipt: (dealId: string) => req<{ txHash: Hex }>("GET", `/deals/${dealId}/receipt`),
   control: () => req<ControlReport>("GET", "/control"),
   dealState: (escrow: string, id: string) => req<{ status: number; buyerFunded: boolean; sellerFunded: boolean }>("GET", `/deals/${id}/state?escrow=${escrow}`),

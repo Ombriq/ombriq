@@ -25,6 +25,7 @@ import { scheduleBackups } from "./backup.ts";
 import { offsiteFromEnv, type OffsiteConfig } from "./offsite.ts";
 import { hyperEvmChain } from "./chain.ts";
 import { createWithdrawals } from "./withdrawals.ts";
+import { feedFromEnv } from "./feed.ts";
 import { createPublicClient, http, parseEther, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -215,6 +216,8 @@ const api = createApp({
   relayers: heDesk && heRelayer ? { [heDesk.chainId]: heRelayer } : undefined,
   escrowCheck: () => escrowCheck,
   escrowChecks: () => ({ [cfg.chainId]: escrowCheck, ...(heDesk ? { [heDesk.chainId]: heEscrowCheck } : {}) }),
+  // new requests and settled deals to the community channels, when FEED_* is set
+  feed: feedFromEnv(process.env) ?? undefined,
   rpc,
   montra: montra ? () => montra.current() : undefined,
   quotePrices,

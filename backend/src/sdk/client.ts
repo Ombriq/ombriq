@@ -1383,8 +1383,9 @@ export class OtcAgent {
     return pc.readContract({ address: asset, abi: erc20Abi, functionName: "balanceOf", args: [who] });
   }
 
-  async decimalsOf(token: Address): Promise<number> {
-    return (await this.token(token)).decimals;
+  /** A token's decimals, on the primary chain or (chainId given) another of the desk's chains. */
+  async decimalsOf(token: Address, chainId?: number): Promise<number> {
+    return (await this.token(token, chainId)).decimals;
   }
 }
 

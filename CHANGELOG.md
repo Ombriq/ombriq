@@ -2,6 +2,12 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-03: the stocks desk on the site
+
+- **ombriq.com/otc/stocks:** request NVIDIA, the S&P 500, the Nasdaq 100, Tesla and more as tokens on HyperEVM, paid in HYPE, USDC or KNTQ (1.5%). Prices come from each stock's own book on Hyperliquid, with what the same size would cost as a market order there. Quotes, deposits, veil delivery and receipts all run on HyperEVM, and the live requests list shows which desk each request is on.
+- **Makers on HyperEVM:** an autopilot rule takes `"chain": "hyperevm"` to quote the stocks desk, priced from the Hyperliquid book, paid in HYPE, USDC or KNTQ.
+- **Community feed:** new requests and settled deals can go to a Discord or Telegram channel. Each post has the size, token, pay token and link, never a price or an address.
+
 ## 2026-12-03: the stocks desk and the team maker
 
 - **Stocks desk on HyperEVM:** `OtcEscrow` at [`0xe1Ed…e868`](https://hyperevmscan.io/address/0xe1Ed2192605671CbBe6208876Af442F373A7e868), the same build as on Elysium. It passes the server's code check. Agents trade on it through the SDK and the MCP server.

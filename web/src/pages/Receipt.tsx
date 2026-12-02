@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { mention } from "../lib/brand.tsx";
 import { formatUnits, getAddress, zeroAddress, type Address, type Hex } from "viem";
 import { api, type DealReceipt } from "../lib/api.ts";
-import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
+import { chainName, explorerOf, HYPEREVM_ID, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { Copy, Link, short } from "../lib/ui.tsx";
 import { TokenAvatar } from "./Terminal.tsx";
-
-import { EXPLORER } from "../lib/chain.ts";
 
 /**
  * /receipt/:tx — public receipt of a settled deal, rebuilt by the server from the settlement
@@ -17,21 +15,24 @@ export function Receipt({ tx }: { tx: Hex }) {
   const [err, setErr] = useState<string | null>(null);
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
+  // ?chain=999: a deal settled on the HyperEVM stocks desk (Elysium otherwise)
+  const chainId = new URLSearchParams(window.location.search).get("chain") === String(HYPEREVM_ID) ? HYPEREVM_ID : undefined;
+  const EXPLORER = explorerOf(chainId);
 
   useEffect(() => {
-    api.receipt(tx).then(
+    api.receipt(tx, chainId).then(
       async (rec) => {
         setR(rec);
-        const [t, p] = await Promise.all([tokenInfo(getAddress(rec.terms.token)), tokenInfo(getAddress(rec.terms.payToken))]);
+        const [t, p] = await Promise.all([tokenInfo(getAddress(rec.terms.token), chainId), tokenInfo(getAddress(rec.terms.payToken), chainId)]);
         setTok(t);
         setPay(p);
       },
       (e) => setErr(e.message),
     );
-  }, [tx]);
+  }, [tx, chainId]);
 
   if (err) return <div className="narrow"><p className="err">This isn't a settled Ombriq deal: {err}</p></div>;
-  if (!r || !tok || !pay) return <div className="narrow"><p className="muted">Reading the settlement from Elysium…</p></div>;
+  if (!r || !tok || !pay) return <div className="narrow"><p className="muted">Reading the settlement from {chainName(chainId)}…</p></div>;
 
   const t = r.terms;
   const amount = Number(formatUnits(BigInt(t.amount), tok.decimals));
@@ -44,8 +45,9 @@ export function Receipt({ tx }: { tx: Hex }) {
     </a>
   );
   const when = new Date(r.timestamp * 1000);
-  const link = `${window.location.origin}/receipt/${r.txHash}`;
-  const card = `/api/receipts/${r.txHash}/card.png`;
+  const q = chainId ? `?chain=${chainId}` : "";
+  const link = `${window.location.origin}/receipt/${r.txHash}${q}`;
+  const card = `/api/receipts/${r.txHash}/card.png${chainId ? `?chainId=${chainId}` : ""}`;
   const v = r.vsDex ?? null;
   const usd = (n: number) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 1000 ? 2 : 0, minimumFractionDigits: Math.abs(n) < 1000 ? 2 : 0 });
   const pct = (p: number | null) => (p === null ? "–" : p < 0.01 ? "<0.01%" : `~${p}%`);
@@ -78,7 +80,7 @@ export function Receipt({ tx }: { tx: Hex }) {
             </span>
           </div>
         </div>
-        <p className="muted small">Both legs swapped atomically on Elysium. This receipt is read from the chain, not from our database.</p>
+        <p className="muted small">Both legs swapped atomically on {chainName(chainId)}. This receipt is read from the chain, not from our database.</p>
       </section>
 
       {v && (
@@ -162,7 +164,7 @@ export function Receipt({ tx }: { tx: Hex }) {
             <a href={`${EXPLORER}/tx/${r.txHash}`} target="_blank" rel="noreferrer" className="mono">
               {short(r.txHash)} ↗
             </a>{" "}
-            <Copy text={`${window.location.origin}/receipt/${r.txHash}`} label="Copy receipt link" />
+            <Copy text={link} label="Copy receipt link" />
           </dd>
         </dl>
       </section>
