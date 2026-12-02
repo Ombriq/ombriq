@@ -1,0 +1,52 @@
+# Ombriq on a VPS that runs Coolify (Hostinger "Ubuntu 24.04 with Coolify"): one container behind Coolify's
+# Traefik proxy, which gets the HTTPS certificate. Started by deploy/deploy.sh; settings in /opt/blockroom/.env.
+#   SITE_HOST   the public domain, e.g. ombriq.com (www.<domain> is served too)
+#   TEST_HOST   optional second address on its own certificate, e.g. the sslip.io test host
+services:
+  blockroom:
+    image: blockroom:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: blockroom
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/blockroom.db
+      PORT: "8787"
+    volumes:
+      - blockroom-data:/data
+    networks:
+      - coolify
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.services.blockroom.loadbalancer.server.port: "8787"
+      # the domain (and www): plain HTTP redirects to HTTPS
+      traefik.http.routers.blockroom-http.rule: Host(`${SITE_HOST}`) || Host(`www.${SITE_HOST}`)
+      traefik.http.routers.blockroom-http.entrypoints: http
+      traefik.http.routers.blockroom-http.middlewares: blockroom-https
+      traefik.http.middlewares.blockroom-https.redirectscheme.scheme: https
+      traefik.http.routers.blockroom.rule: Host(`${SITE_HOST}`) || Host(`www.${SITE_HOST}`)
+      traefik.http.routers.blockroom.entrypoints: https
+      traefik.http.routers.blockroom.tls: "true"
+      traefik.http.routers.blockroom.tls.certresolver: letsencrypt
+      # the old test address keeps working on its own certificate (a separate router, so a domain whose DNS
+      # isn't ready yet can't hold up this one's certificate)
+      traefik.http.routers.blockroom-test-http.rule: Host(`${TEST_HOST:-test.invalid}`)
+      traefik.http.routers.blockroom-test-http.entrypoints: http
+      traefik.http.routers.blockroom-test-http.middlewares: blockroom-https
+      traefik.http.routers.blockroom-test.rule: Host(`${TEST_HOST:-test.invalid}`)
+      traefik.http.routers.blockroom-test.entrypoints: https
+      traefik.http.routers.blockroom-test.tls: "true"
+      traefik.http.routers.blockroom-test.tls.certresolver: letsencrypt
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+volumes:
+  blockroom-data:
+
+networks:
+  coolify:
+    external: true

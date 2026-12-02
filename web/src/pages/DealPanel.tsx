@@ -1,0 +1,301 @@
+import { useEffect, useRef, useState } from "react";
+import { type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { OtcEscrowAbi } from "../abi/OtcEscrow.ts";
+import {
+  balanceOf,
+  buyerDeposit,
+  dealState,
+  explorerAddr,
+  fundGhost,
+  ghostDeposit,
+  ghostSupported,
+  NO_GHOST,
+  publicClient,
+  refund,
+  sellerDeposit,
+  tokenInfo,
+  type Terms,
+  type TokenInfo,
+  explorerTx,
+} from "../lib/chain.ts";
+import { Copy, Err, fmtAmount, fmtLeft, Link, Pill, short, useAction, useNow, usePoll } from "../lib/ui.tsx";
+import { api } from "../lib/api.ts";
+import { Exposure, rememberFunding } from "./Exposure.tsx";
+import { toast } from "../lib/toast.tsx";
+
+/** The terms as the tuple an explorer's "Write contract → refund" field expects. */
+const termsTuple = (t: Terms) =>
+  `[${[t.buyer, t.seller, t.token, t.amount, t.payToken, t.price, t.sellerPayout, t.referrer, t.relayerFee, t.deadline, t.salt].map(String).join(",")}]`;
+
+const DONE = {
+  buy: { title: "Payment locked", body: "Your payment is in the escrow. It settles when the seller deposits." },
+  sell: { title: "Tokens deposited", body: "Your tokens are in the escrow." },
+  fund: { title: "One-time wallet funded", body: "Next: the gasless deposit once the buyer has paid." },
+  ghost: { title: "Deposited via the relayer", body: "The relayer paid the gas." },
+  refund: { title: "Deposits refunded", body: "Each side got back what it put in." },
+} as const;
+
+/** Shared deal view for both sides: terms, live contract state, and the next action. */
+export function DealPanel({
+  escrow,
+  dealId,
+  terms,
+  role,
+  ghostKey,
+  rfqId,
+}: {
+  escrow: Address;
+  dealId: Hex;
+  terms: Terms;
+  role: "buyer" | "seller";
+  ghostKey?: Hex;
+  /** the posting this deal came from, to report the settlement for a public receipt */
+  rfqId?: string;
+}) {
+  const now = useNow();
+  const [tok, setTok] = useState<TokenInfo | null>(null);
+  const [pay, setPay] = useState<TokenInfo | null>(null);
+  const [fees, setFees] = useState<{ protocol: bigint; referrer: bigint; proceeds: bigint } | null>(null);
+
+  useEffect(() => {
+    tokenInfo(terms.token).then(setTok, () => {});
+    tokenInfo(terms.payToken).then(setPay, () => {});
+    publicClient()
+      .then((c) => c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "quoteSettlement", args: [terms] }))
+      .then(([protocol, referrer, proceeds]) => setFees({ protocol, referrer, proceeds }), () => {});
+  }, [escrow, terms]);
+
+  const state = usePoll(() => dealState(escrow, dealId), 4000, [escrow, dealId]);
+  const ghost = ghostKey ? privateKeyToAccount(ghostKey).address : null;
+  const ghostBal = usePoll(() => (ghost ? balanceOf(terms.token, ghost) : Promise.resolve(0n)), 6000, [ghost, terms.token]);
+
+  const [tx, setTx] = useState<Hex | null>(null);
+  const act = useAction(async (kind: "buy" | "sell" | "fund" | "ghost" | "refund") => {
+    // Never move tokens into a one-time wallet that can't do the gasless deposit afterwards.
+    if (kind === "fund" && (await ghostSupported(terms.token)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
+    const r =
+      kind === "buy"
+        ? await buyerDeposit(escrow, terms)
+        : kind === "sell"
+          ? await sellerDeposit(escrow, terms)
+          : kind === "fund"
+            ? await fundGhost(terms.token, ghost!, terms.amount - (ghostBal.data ?? 0n))
+            : kind === "ghost"
+              ? await ghostDeposit(escrow, terms, ghostKey!)
+              : await refund(escrow, terms);
+    if (r.status !== "success") throw new Error("Transaction reverted");
+    setTx(r.transactionHash);
+    toast({ tone: "ok", ...DONE[kind], key: `tx:${r.transactionHash}` });
+    if (kind === "fund") rememberFunding(ghost!, r.from, r.transactionHash);
+    // Report every deposit: the server checks on-chain whether this transaction settled the deal and records
+    // it only if so, so both sides get the receipt link. (No local "is it settled yet?" read that could lag.)
+    if (rfqId && (kind === "buy" || kind === "sell" || kind === "ghost")) {
+      api.reportSettled(rfqId, r.transactionHash).then(
+        () => setReceiptTx(r.transactionHash),
+        () => {},
+      );
+    }
+  });
+
+  // a small notice when the deal settles while this page is open (by either side)
+  const lastStatus = useRef<string | null>(null);
+  useEffect(() => {
+    const st = state.data?.status ?? null;
+    if (st === "settled" && lastStatus.current !== null && lastStatus.current !== "settled")
+      toast({ tone: "ok", title: "Deal settled", body: "Both legs were swapped atomically.", key: `settled:${dealId.toLowerCase()}` });
+    if (st) lastStatus.current = st;
+  }, [state.data?.status, dealId]);
+
+  // once settled, find the receipt (reported by whichever side completed the deal)
+  const [receiptTx, setReceiptTx] = useState<Hex | null>(null);
+  const settledNow = state.data?.status === "settled";
+  useEffect(() => {
+    if (!settledNow || receiptTx) return;
+    let alive = true;
+    const look = () => api.dealReceipt(dealId).then((x) => alive && setReceiptTx(x.txHash), () => {});
+    look();
+    const t = setInterval(look, 8000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [settledNow, receiptTx, dealId]);
+
+  const s = state.data;
+  const expired = Number(terms.deadline) <= now;
+  const myFunded = s && (role === "buyer" ? s.buyerFunded : s.sellerFunded);
+  const ghostReady = ghostBal.data !== null && ghostBal.data >= terms.amount;
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Deal</h2>
+        {!s ? (
+          <Pill tone="muted">loading</Pill>
+        ) : s.status === "settled" ? (
+          <Pill tone="ok">settled</Pill>
+        ) : s.status === "refunded" ? (
+          <Pill tone="muted">refunded</Pill>
+        ) : expired ? (
+          <Pill tone="warn">expired</Pill>
+        ) : (
+          <Pill tone="info">{fmtLeft(Number(terms.deadline) - now)} to fund</Pill>
+        )}
+      </div>
+
+      <div className="swap">
+        <div>
+          <span className="muted">Buyer gets</span>
+          <strong>
+            {tok ? fmtAmount(terms.amount, tok.decimals) : "…"} {tok?.symbol}
+          </strong>
+          <span className="check">{s?.sellerFunded ? "✓ deposited" : "waiting"}</span>
+        </div>
+        <span className="arrow">⇄</span>
+        <div>
+          <span className="muted">Seller gets</span>
+          <strong>
+            {pay ? fmtAmount(terms.price, pay.decimals) : "…"} {pay?.symbol}
+          </strong>
+          <span className="check">{s?.buyerFunded ? "✓ deposited" : "waiting"}</span>
+        </div>
+      </div>
+
+      {fees && pay && (
+        <dl className="kv small">
+          <dt>Fee at settlement</dt>
+          <dd>
+            {fmtAmount(fees.protocol + fees.referrer, pay.decimals, 6)} {pay.symbol}
+            {pay.symbol === "OMBRIQ" && <span className="muted"> · burned by the contract</span>}
+          </dd>
+          {terms.relayerFee > 0n && (
+            <>
+              <dt>Relayer fee</dt>
+              <dd>
+                {fmtAmount(terms.relayerFee, pay.decimals, 6)} {pay.symbol}
+              </dd>
+            </>
+          )}
+          <dt>Seller receives</dt>
+          <dd>
+            {fmtAmount(fees.proceeds, pay.decimals, 6)} {pay.symbol} → <span className="mono">{short(terms.sellerPayout)}</span>
+          </dd>
+          <dt>Deal id</dt>
+          <dd className="mono">
+            {short(dealId)} <Copy text={dealId} />
+          </dd>
+          <dt>Deal terms</dt>
+          <dd>
+            {/* the escape hatch: with these, anyone can call refund(terms) on the contract from an explorer */}
+            <Copy text={termsTuple(terms)} label="Copy for a manual refund" />
+          </dd>
+          <dt>Contract</dt>
+          <dd>
+            <a href={explorerAddr(escrow)} target="_blank" rel="noreferrer" className="mono">
+              {short(escrow)}
+            </a>
+          </dd>
+        </dl>
+      )}
+
+      {/* A fresh deal is "none" on-chain until its first deposit, which is the buyer's (payment locks first). */}
+      {s && (s.status === "none" || s.status === "open") && !expired && !myFunded && role === "buyer" && (
+        <button className="btn primary" disabled={act.busy} onClick={() => act.run("buy")}>
+          {act.busy ? "Confirm in wallet…" : `Deposit ${pay ? fmtAmount(terms.price, pay.decimals) : ""} ${pay?.symbol ?? ""}`}
+        </button>
+      )}
+
+      {/* Payment locks first: the seller only deposits once the buyer has paid in, so a buyer who
+          never pays can't tie up the seller's tokens until the deadline. */}
+      {s && s.status !== "settled" && s.status !== "refunded" && !expired && !myFunded && role === "seller" && !ghost && !s.buyerFunded && (
+        <p className="muted">Waiting for the buyer to lock the payment. You deposit after that, and the swap settles in the same transaction.</p>
+      )}
+      {s && s.status !== "settled" && s.status !== "refunded" && !expired && !myFunded && role === "seller" && !ghost && s.buyerFunded && (
+        <button className="btn primary" disabled={act.busy} onClick={() => act.run("sell")}>
+          {act.busy ? "Confirm in wallet…" : `Payment locked. Deposit ${tok ? fmtAmount(terms.amount, tok.decimals) : ""} ${tok?.symbol ?? ""} to settle`}
+        </button>
+      )}
+
+      {s && s.status !== "settled" && s.status !== "refunded" && !expired && !myFunded && role === "seller" && ghost && (
+        <div className="steps">
+          <div className={ghostReady ? "step done" : "step"}>
+            <b>1. Fund the one-time wallet</b>
+            <p className="muted">
+              <span className="mono">{ghost}</span> holds {tok && ghostBal.data !== null ? fmtAmount(ghostBal.data, tok.decimals) : "…"} of{" "}
+              {tok ? fmtAmount(terms.amount, tok.decimals) : "…"} {tok?.symbol}.
+            </p>
+            {!ghostReady && (
+              <button className="btn" disabled={act.busy} onClick={() => act.run("fund")}>
+                Send tokens from my wallet
+              </button>
+            )}
+          </div>
+          <div className={s.buyerFunded ? "step done" : "step"}>
+            <b>2. Wait for the buyer's deposit</b>
+            <p className="muted">{s.buyerFunded ? "Buyer has deposited." : "The relayer only submits once the buyer has paid in."}</p>
+          </div>
+          <div className="step">
+            <b>3. Gasless deposit</b>
+            <p className="muted">Signs in this browser; the relayer pays the gas and the swap settles in that transaction.</p>
+            <button className="btn primary" disabled={act.busy || !ghostReady || !s.buyerFunded} onClick={() => act.run("ghost")}>
+              {act.busy ? "Relaying…" : "Deposit via relayer"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {s && myFunded && s.status === "open" && !expired && (
+        <p className="muted">You're funded. Waiting for the other side; it settles automatically when they deposit.</p>
+      )}
+
+      {s && s.status === "open" && expired && (s.buyerFunded || s.sellerFunded) && (
+        <>
+          <p className="muted">The deadline passed before both sides funded. Anyone can trigger the refund.</p>
+          <button className="btn" disabled={act.busy} onClick={() => act.run("refund")}>
+            Refund deposits
+          </button>
+          {ghost && (
+            <p className="muted">
+              A ghost-mode refund returns tokens to the one-time wallet. To move them out you'll need a little HYPE there.
+            </p>
+          )}
+        </>
+      )}
+
+      {s?.status === "settled" && (
+        <p className="ok">
+          Done. Both sides were swapped in one transaction.
+          {receiptTx && (
+            <>
+              {" "}
+              <Link to={`/receipt/${receiptTx}`}>View receipt ↗</Link>
+            </>
+          )}
+        </p>
+      )}
+
+      {ghost && <Exposure ghost={ghost} payout={terms.sellerPayout} ghostFunded={ghostReady || !!s?.sellerFunded} />}
+
+      {ghostKey && (
+        <details className="muted">
+          <summary>One-time wallet key</summary>
+          <p>Keep this until the deal is settled. Anyone with it controls the one-time wallet.</p>
+          <p className="mono break">{ghostKey}</p>
+          <Copy text={ghostKey} label="Copy key" />
+        </details>
+      )}
+
+      <Err msg={act.error} />
+      {tx && (
+        <p className="ok">
+          Confirmed:{" "}
+          <a href={explorerTx(tx)} target="_blank" rel="noreferrer" className="mono">
+            {short(tx)}
+          </a>
+        </p>
+      )}
+      {state.error && <p className="err">Can't read the contract: {state.error}</p>}
+    </section>
+  );
+}

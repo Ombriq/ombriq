@@ -1,0 +1,153 @@
+import { getAddress, type Address, type Hex } from "viem";
+import { ELYSIUM, ELYSIUM_ADDRESSES, HYPEREVM, MONTRA } from "./elysium.ts";
+
+export type SendMode = "inbox" | "direct";
+
+export interface Config {
+  port: number;
+  publicUrl: string;
+  dbPath: string;
+  /** product name: the escrow's EIP-712 domain name (ghost-mode signatures commit to it) and the site's name */
+  productName: string;
+  chainId: number;
+  rpcUrl: string;
+  /** other Elysium nodes for reads, tried in turn when `rpcUrl` fails (never used to send) */
+  rpcFallbacks: string[];
+  explorerUrl: string;
+  /** public WalletConnect / Reown project id for the web wallet modal (not a secret) */
+  walletConnectProjectId: string | null;
+  /** the project's X handle (no @) and source repository URL; null hides the links */
+  links: { xHandle: string | null; repoUrl: string | null };
+  escrow: Address | null;
+  /** KNTQ: the ERC-20 pay currency besides native HYPE */
+  kntq: Address | null;
+  relayerKey: Hex | null;
+  /** Why RELAYER_PRIVATE_KEY was ignored, if it was (never contains the value itself). */
+  relayerKeyProblem: string | null;
+  relayerMinFee: { hype: bigint; kntq: bigint };
+  /**
+   * The platform token, launched on Montra. Set PLATFORM_TOKEN_ADDRESS (and optionally PLATFORM_TOKEN_SYMBOL,
+   * PLATFORM_TOKEN_DISCOUNT_MIN) on the server and the whole site picks it up: no code change, no rebuild.
+   * The escrow also accepts it as payment and burns the fees on those deals.
+   */
+  platformToken: { address: Address | null; symbol: string; montraUrl: string | null; discountMin: string | null };
+  /** the fee vault (BuyBurnVault) and the timelock that owns it, when deployed */
+  feeVault: Address | null;
+  timelock: Address | null;
+  /**
+   * How the server's own Elysium transactions (ghost-mode deposits, burns) and the transactions it relays for
+   * wallets reach the chain: "inbox" signs them and posts them into Elysium's inbox on HyperEVM (paying that
+   * HyperEVM gas from the relayer key), "direct" sends them to the Elysium RPC.
+   */
+  send: { mode: SendMode; hyperEvmRpcUrl: string; inbox: Address; batchWindowMs?: number };
+  /**
+   * The second desk, on HyperEVM (chain 999), for tokenized stocks: the same OtcEscrow code, deployed with USDC as
+   * its pay token (2%) and KNTQ in the discounted slot (1.5%); HYPE pays 2% too. null when off (HYPEREVM_DESK=0, or
+   * off mainnet unless HYPEREVM_DESK=1). Its escrow stays null until it is deployed: postings work, settlement waits.
+   */
+  hyperEvmDesk: {
+    chainId: number;
+    rpcUrl: string;
+    explorerUrl: string;
+    escrow: Address | null;
+    usdc: Address;
+    kntq: Address;
+    feeVault: Address | null;
+    relayerMinFee: { hype: bigint; usdc: bigint };
+  } | null;
+}
+
+/** Lenient: a bad value is ignored (with a warning) rather than taking the site down. */
+function parsePlatformToken(env: NodeJS.ProcessEnv): Config["platformToken"] {
+  const raw = env.PLATFORM_TOKEN_ADDRESS?.trim();
+  let address: Address | null = null;
+  if (raw) {
+    try {
+      address = getAddress(raw);
+    } catch {
+      console.warn("PLATFORM_TOKEN_ADDRESS is not a valid address; ignored.");
+    }
+  }
+  const sym = env.PLATFORM_TOKEN_SYMBOL?.trim().replace(/^\$/, "") || "OMBRIQ";
+  const symbol = /^[A-Za-z0-9]{1,12}$/.test(sym) ? sym.toUpperCase() : "OMBRIQ";
+  const min = env.PLATFORM_TOKEN_DISCOUNT_MIN?.replace(/[,_\s]/g, "") || null;
+  const discountMin = min && /^\d{1,30}$/.test(min) ? Number(min).toLocaleString("en-US") : null;
+  return { address, symbol, montraUrl: address ? MONTRA.tokenUrl(address) : null, discountMin };
+}
+
+function addr(v: string | undefined): Address | null {
+  return v?.trim() ? getAddress(v.trim()) : null;
+}
+
+/** Normalizes a pasted key: strips whitespace and quotes, adds 0x (MetaMask exports without it). */
+function parseRelayerKey(raw: string | undefined): { key: Hex | null; problem: string | null } {
+  const cleaned = raw?.replace(/\s+/g, "").replace(/^["']+|["']+$/g, "");
+  if (!cleaned) return { key: null, problem: null };
+  const key = cleaned.startsWith("0x") ? cleaned : `0x${cleaned}`;
+  if (/^0x[0-9a-fA-F]{64}$/.test(key)) return { key: key as Hex, problem: null };
+  // Never echo the value: it must not end up in logs.
+  const problem = /^0x[0-9a-fA-F]{40}$/.test(key)
+    ? "RELAYER_PRIVATE_KEY looks like a wallet ADDRESS (40 hex chars), not a private key (64 hex chars). Relayer disabled."
+    : `RELAYER_PRIVATE_KEY is not 64 hex characters (got ${key.length - 2}). Relayer disabled.`;
+  return { key: null, problem };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // A bad relayer key disables the relayer instead of taking the whole site down.
+  const { key, problem } = parseRelayerKey(env.RELAYER_PRIVATE_KEY);
+  const chainId = Number(env.CHAIN_ID ?? ELYSIUM.chainId);
+  const mainnet = chainId === ELYSIUM.chainId;
+  const name = env.PRODUCT_NAME?.trim() || "Ombriq";
+  const mode = (env.SEND_MODE ?? (mainnet ? "inbox" : "direct")).trim().toLowerCase();
+  return {
+    port: Number(env.PORT ?? 8787),
+    publicUrl: env.PUBLIC_URL ?? "http://localhost:8787",
+    dbPath: env.DB_PATH ?? "./data/desk.db",
+    productName: /^[\w .-]{1,40}$/.test(name) ? name : "Ombriq",
+    chainId,
+    rpcUrl: env.RPC_URL ?? ELYSIUM.rpcUrl,
+    rpcFallbacks: (env.ELYSIUM_FALLBACK_RPCS ?? (mainnet ? "https://rpc.montramarkets.xyz" : ""))
+      .split(",")
+      .map((u) => u.trim())
+      .filter((u) => /^https?:\/\/\S+$/.test(u) && u !== (env.RPC_URL ?? ELYSIUM.rpcUrl)),
+    explorerUrl: env.EXPLORER_URL ?? ELYSIUM.explorer,
+    walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null,
+    links: {
+      xHandle: /^\w{1,30}$/.test(env.X_HANDLE?.trim().replace(/^@/, "") ?? "") ? env.X_HANDLE!.trim().replace(/^@/, "") : null,
+      repoUrl: /^https:\/\/[\w.-]+\/[\w./-]+$/.test(env.REPO_URL?.trim() ?? "") ? env.REPO_URL!.trim().replace(/\/+$/, "") : null,
+    },
+    escrow: addr(env.ESCROW_ADDRESS),
+    kntq: addr(env.KNTQ_ADDRESS) ?? (mainnet ? ELYSIUM_ADDRESSES.kntq : null),
+    relayerKey: key,
+    relayerKeyProblem: problem,
+    relayerMinFee: {
+      hype: BigInt(env.RELAYER_MIN_FEE_HYPE ?? "5000000000000000"), // 0.005 HYPE
+      kntq: BigInt(env.RELAYER_MIN_FEE_KNTQ ?? "2000000000000000000"), // 2 KNTQ
+    },
+    platformToken: parsePlatformToken(env),
+    feeVault: addr(env.FEE_VAULT_ADDRESS),
+    timelock: addr(env.TIMELOCK_ADDRESS),
+    send: {
+      mode: mode === "direct" ? "direct" : "inbox",
+      hyperEvmRpcUrl: env.HYPEREVM_RPC_URL ?? HYPEREVM.rpcUrl,
+      inbox: addr(env.INBOX_ADDRESS) ?? HYPEREVM.inbox,
+      batchWindowMs: Math.max(0, Math.min(5_000, Number(env.INBOX_BATCH_WINDOW_MS ?? 800) || 0)),
+    },
+    hyperEvmDesk:
+      env.HYPEREVM_DESK === "0" || (!mainnet && env.HYPEREVM_DESK !== "1")
+        ? null
+        : {
+            chainId: Number(env.HYPEREVM_CHAIN_ID ?? HYPEREVM.chainId),
+            rpcUrl: env.HYPEREVM_RPC_URL ?? HYPEREVM.rpcUrl,
+            explorerUrl: env.HYPEREVM_EXPLORER_URL ?? HYPEREVM.explorer,
+            escrow: addr(env.HYPEREVM_ESCROW_ADDRESS),
+            usdc: addr(env.HYPEREVM_USDC_ADDRESS) ?? HYPEREVM.usdc,
+            kntq: addr(env.HYPEREVM_KNTQ_ADDRESS) ?? HYPEREVM.kntq,
+            feeVault: addr(env.HYPEREVM_FEE_VAULT_ADDRESS),
+            relayerMinFee: {
+              hype: BigInt(env.HYPEREVM_RELAYER_MIN_FEE_HYPE ?? "5000000000000000"), // 0.005 HYPE
+              usdc: BigInt(env.HYPEREVM_RELAYER_MIN_FEE_USDC ?? "300000"), // 0.30 USDC (6 decimals)
+            },
+          },
+  };
+}

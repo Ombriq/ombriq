@@ -1,0 +1,123 @@
+{
+  "manifest_version": "0.3",
+  "name": "ombriq-mcp",
+  "display_name": "Ombriq OTC",
+  "version": "0.5.0",
+  "description": "Private OTC block trades on Elysium (Hyperliquid): sealed bids and listings, encrypted offers, one-transaction settlement through an adminless contract.",
+  "long_description": "Gives an AI agent the Ombriq desk. Post a bid or a sell listing, read the sealed answers (decrypted on this machine, never on the server), accept one, and settle both sides in one transaction through an escrow with no owner, admin key, pause or upgrade. Partial fills and a gasless ghost mode for sellers are supported. Answers are signed by the wallet they name; forged or unsigned ones are refused unless you allow them.",
+  "author": {
+    "name": "Ombriq"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/ombriq-mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/ombriq-mcp.mjs"
+      ],
+      "env": {
+        "OMBRIQ_PRIVATE_KEY": "${user_config.private_key}",
+        "OMBRIQ_RPC_URL": "${user_config.rpc_url}"
+      }
+    }
+  },
+  "user_config": {
+    "private_key": {
+      "type": "string",
+      "title": "Agent wallet private key (optional)",
+      "description": "A dedicated wallet for the agent. Leave empty and deposits and refunds come back as unsigned transactions for you to send.",
+      "sensitive": true,
+      "required": false
+    },
+    "rpc_url": {
+      "type": "string",
+      "title": "Elysium RPC (optional)",
+      "description": "Only needed to override the desk's own RPC (it carries sends through Elysium's inbox), e.g. https://rpc.elysium.kinetiq.xyz for reads",
+      "required": false
+    }
+  },
+  "tools": [
+    {
+      "name": "otc_info",
+      "description": "Chain, contract, fees, relayer, which wallet signs"
+    },
+    {
+      "name": "otc_list_bids",
+      "description": "Open bids and sell listings"
+    },
+    {
+      "name": "otc_create_bid",
+      "description": "Place a sealed bid"
+    },
+    {
+      "name": "otc_create_listing",
+      "description": "List a block to sell privately"
+    },
+    {
+      "name": "otc_get_offers",
+      "description": "Decrypt and judge the answers on your posting: price vs market and vs a DEX market order, red flags, and the best one"
+    },
+    {
+      "name": "otc_accept_offer",
+      "description": "Fix a deal with one answer"
+    },
+    {
+      "name": "otc_send_offer",
+      "description": "Send a sealed, signed answer to a bid or listing"
+    },
+    {
+      "name": "otc_deal_status",
+      "description": "Who has deposited, time left"
+    },
+    {
+      "name": "otc_deposit",
+      "description": "Deposit your side, signed or as unsigned transactions"
+    },
+    {
+      "name": "otc_refund",
+      "description": "Refund after the deadline"
+    },
+    {
+      "name": "otc_price",
+      "description": "Spot price of a Montra launch, from its Uniswap v4 pool on Elysium"
+    },
+    {
+      "name": "otc_autopilot_preview",
+      "description": "Dry-run trading rules against the live desk"
+    },
+    {
+      "name": "otc_market",
+      "description": "A token's DEX price, liquidity and the price impact of a market order of a given size"
+    },
+    {
+      "name": "otc_receipt",
+      "description": "Receipt of a settled deal, with how it compared with a DEX market order"
+    },
+    {
+      "name": "otc_stats",
+      "description": "Desk totals: deals, volume, fees, burns, saved vs DEX"
+    }
+  ],
+  "keywords": [
+    "otc",
+    "elysium",
+    "hyperliquid",
+    "privacy",
+    "defi",
+    "trading",
+    "escrow"
+  ],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}

@@ -1,0 +1,264 @@
+/* Phones and small tablets. Loaded last, so these win over the page stylesheets. */
+
+/* the header spacer only works when there's no search box beside it */
+.rm-search + .rm-grow {
+  display: none;
+}
+@media (max-width: 980px) {
+  .rm-search + .rm-grow {
+    display: block;
+  }
+}
+
+@media (max-width: 760px) {
+  /* ── reach: everything tappable is at least 44px tall ── */
+  .rm-top .rm-btn,
+  .rm-top .rm-burger {
+    min-height: 44px;
+  }
+  .dk-view button,
+  .rm-seg button,
+  .rh-who-tabs button,
+  .dk-quick button,
+  .dk-chips button,
+  .dk-sizes button,
+  .sk-sizes button,
+  body.rm .seg button,
+  body.rm .seg-mini button {
+    min-height: 44px;
+  }
+  body.rm .btn,
+  body.rm .btn.sm,
+  body.rm .copy,
+  body.rm button[class*="copy"] {
+    min-height: 44px;
+  }
+  .rm-nav.open a,
+  .rm-nav.open button {
+    min-height: 48px;
+    font-size: 1.05rem;
+  }
+  .rm-menu a {
+    padding: 12px 10px;
+  }
+  /* footer links: a comfortable row each */
+  .rm-foot-col {
+    gap: 2px;
+  }
+  body.rm .rm-foot-col a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  /* ── reading: small mono labels no smaller than 11px ── */
+  body.rm .rm-code,
+  body.rm .stat-label,
+  body.rm .dx-stats span,
+  body.rm .hw-side span,
+  body.rm .rm-tag {
+    font-size: max(11px, 1em);
+  }
+
+  /* ── home: the path, readable at phone size ── */
+  .h4-graph {
+    height: auto;
+    max-height: 46vh;
+  }
+  .h4-graph .g-lbl {
+    font-size: 34px;
+  }
+  .h4-graph .g-note {
+    display: none;
+  }
+  .h4-graph .g-dot {
+    r: 13;
+  }
+  .h4-graph .g-glow {
+    r: 34;
+  }
+  .h4-graph .g-track {
+    stroke-width: 6;
+  }
+  .h4-graph .g-trackbg {
+    stroke-width: 4;
+  }
+  .h4-graph .g-fan {
+    stroke-width: 2;
+  }
+  .rm .h4-how-text h2 {
+    font-size: 2rem;
+  }
+  .h4-how-text p {
+    font-size: 1rem;
+  }
+
+  /* ── home: the rules two by two instead of one per screen ── */
+  .h4-rules {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .h4-rules > div,
+  .h4-rules > div:nth-child(3) {
+    padding: 24px 14px 22px;
+    border-left: 1px solid var(--rm-line);
+  }
+  .h4-rules > div:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .h4-rules > div + div {
+    border-top: 0;
+  }
+  .h4-rules > div:nth-child(n + 3) {
+    border-top: 1px solid var(--rm-line);
+  }
+  .h4-rules b {
+    font-size: 3.6rem;
+  }
+  .h4-rules p {
+    font-size: 0.86rem;
+  }
+  .h4-statement p {
+    font-size: 1.85rem;
+  }
+
+  /* ── markets: token, price and change; the rest is a tap away on the token's page ── */
+  .rm-board th:nth-child(n + 4),
+  .rm-board td:nth-child(n + 4) {
+    display: none;
+  }
+  .rm-board td:first-child {
+    min-width: 0;
+  }
+  .rm-board-main {
+    overflow-x: visible;
+  }
+  .rm-board td,
+  .rm-board th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .rm-board tbody tr {
+    height: 64px;
+  }
+
+  /* ── how it works: the settlement picture fits ── */
+  .hw-settle {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    padding: 18px 10px;
+  }
+  .hw-escrow {
+    padding: 0 22px;
+  }
+  .hw-flow {
+    width: 18px;
+  }
+  .hw-flow.a {
+    right: calc(100% - 20px);
+  }
+  .hw-flow.b {
+    left: calc(100% - 20px);
+  }
+  .hw-side b {
+    font-size: 14px;
+  }
+
+  /* ── page heads: a little less air on a phone ── */
+  .pg-head-in {
+    padding: 30px 0 28px;
+  }
+}
+
+@media (max-width: 380px) {
+  .rm-top .rm-btn {
+    padding-inline: 10px;
+    font-size: 0.85rem;
+  }
+  .rm-brand span {
+    letter-spacing: 0.16em;
+  }
+}
+
+@media (max-width: 760px) {
+  /* the logo link in the header and the footer */
+  .rm-brand {
+    min-height: 44px;
+  }
+  /* docs: the contents, its links and the "why" button */
+  body.rm .dx-toc a,
+  body.rm .dx-toc-card a,
+  body.rm .why-btn,
+  body.rm .dx-link,
+  body.rm .text-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  body.rm .dx-toc nav a {
+    display: flex;
+  }
+  /* slippage: buy / sell and the other small toggles */
+  body.rm main.site-main button {
+    min-height: 40px;
+  }
+  /* status pills and small tags */
+  body.rm .rm-status,
+  body.rm .dx-live-pill,
+  body.rm .half,
+  body.rm .hw-chip,
+  body.rm .hw-pulse,
+  body.rm .hw-mock .mono {
+    font-size: 11px;
+  }
+  /* markets: a fixed layout so the three columns share the width exactly */
+  .rm-board {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .rm-board th:first-child,
+  .rm-board td:first-child {
+    width: 50%;
+  }
+  .rm-board .rm-tok {
+    min-width: 0;
+  }
+  .rm-board .rm-tok > span:not(.rm-avatar) {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .rm-board .rm-tok b,
+  .rm-board .rm-tok span span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rm-board td:nth-child(2) {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 760px) {
+  .h4-tools .more,
+  body.rm .pill,
+  body.rm main.site-main a.mono,
+  body.rm .dx-head a,
+  body.rm .sec-body a:not(p a):not(li a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  body.rm .dx-card > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  /* the last node sits near the right edge: its label reads leftward */
+  .h4-graph .g-node:last-of-type .g-lbl {
+    text-anchor: end;
+  }
+}

@@ -1,0 +1,347 @@
+/** Postings (bids and sell listings), their sealed answers, accepting one, the deals, and settlement reports. */
+import type { Hono } from "hono";
+import { getAddress, isAddress, type Hex } from "viem";
+import { z } from "zod";
+import type { QuoteRow, RfqRow } from "../db.ts";
+import type { DealReceipt } from "../receipt.ts";
+import { hashToken, isB64, newId, newToken, tokenMatches } from "../secrets.ts";
+import { dealId, termsToJson, TermsSchema } from "../terms.ts";
+import { BadRequest, bearer, type Ctx } from "./context.ts";
+import { deskById } from "../desks.ts";
+
+const MIN_REPLY = 15 * 60;
+const MAX_REPLY = 24 * 60 * 60;
+const ACCEPT_GRACE = 24 * 60 * 60; // buyer may accept up to 24h after the reply window closes
+const MAX_DEAL_WINDOW = 7 * 24 * 60 * 60;
+const MAX_QUOTES_PER_RFQ = 100;
+const MAX_CIPHERTEXT_B64 = 4096;
+
+export function rfqRoutes(app: Hono, x: Ctx) {
+  const { cfg, db, now, rfq, quoteCount, escrowOf, fillsOf, activity, pub, payTokenFor, tokenMeta, cardHost, receiptFor, isHash, ensureVsDex, desks, primary, deskOf } = x;
+  // ─────────────────────────── RFQs (buyer bids) ───────────────────────────
+
+  const CreateRfq = z
+    .object({
+      side: z.enum(["buy", "sell"]).default("buy"),
+      token: z.string().refine(isAddress, "invalid token address"),
+      payToken: z.string(),
+      amount: z.string().regex(/^[1-9]\d*$/).optional(),
+      sizeUsd: z.number().min(5, "minimum size is $5").max(1e12).optional(),
+      replySeconds: z.number().int().min(MIN_REPLY).max(MAX_REPLY),
+      encPubKey: z.string().refine((s) => isB64(s, 32), "must be a base64 32-byte NaCl box public key"),
+      note: z.string().max(280).optional(),
+      /** let several answers each fill part of the block (each becomes its own deal) */
+      allowPartial: z.boolean().optional(),
+      /** the desk's chain to trade on (desks.ts): Elysium by default, or HyperEVM (999) for tokenized stocks */
+      chainId: z.number().int().positive().optional(),
+    })
+    .refine((v) => v.amount || (v.side === "buy" && v.sizeUsd), "give amount (token base units); buy bids may give sizeUsd instead");
+
+  app.post("/rfqs", async (c) => {
+    const body = CreateRfq.parse(await c.req.json());
+    const desk = body.chainId === undefined ? primary : (deskById(desks, body.chainId) ?? null);
+    if (!desk) throw new BadRequest(`this desk trades on ${desks.map((d) => `${d.name} (${d.chainId})`).join(" and ")}, not chain ${body.chainId}`);
+    const payToken = payTokenFor(body.payToken, desk);
+    // the escrow refuses deals where the token is paid for in itself (e.g. KNTQ for KNTQ)
+    if (getAddress(body.token) === payToken) throw new BadRequest("Pick a different payment currency than the token you're trading.");
+    const id = newId();
+    const manageToken = newToken();
+    const t = now();
+    db.prepare(
+      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      body.side,
+      hashToken(manageToken),
+      getAddress(body.token),
+      payToken,
+      body.amount ?? null,
+      body.sizeUsd ?? null,
+      body.encPubKey,
+      body.note ?? null,
+      t + body.replySeconds,
+      t,
+      body.allowPartial ? 1 : 0,
+      // the primary desk's postings keep chain_id null, as every posting made before HyperEVM has it
+      desk === primary ? null : desk.chainId,
+    );
+    activity.add({ kind: "posted", ref: id, rfqId: id, side: body.side, token: getAddress(body.token), payToken, amount: body.amount ?? null, sizeUsd: body.sizeUsd ?? null, at: t });
+    // The manage token is shown once. The share link carries no secret: the other side only needs the id.
+    return c.json({ id, manageToken, shareUrl: `${cfg.publicUrl}/rfq/${id}`, expiresAt: t + body.replySeconds }, 201);
+  });
+
+  /** "Where demand is forming": open bids (side=buy) and sell listings (side=sell), newest first. */
+  app.get("/rfqs", (c) => {
+    const token = c.req.query("token");
+    const side = c.req.query("side");
+    const where = ["status = 'open'", "expires_at > ?"];
+    const args: (string | number)[] = [now()];
+    if (token && isAddress(token)) {
+      where.push("token = ?");
+      args.push(getAddress(token));
+    }
+    if (side === "buy" || side === "sell") {
+      where.push("side = ?");
+      args.push(side);
+    }
+    // where[] holds only fixed SQL fragments; all values go through placeholders.
+    const rows = db
+      .prepare(`SELECT * FROM rfqs WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT 100`)
+      .all(...args) as unknown as RfqRow[];
+    return c.json(rows.map(pub));
+  });
+
+  app.get("/rfqs/:id", (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    return c.json(pub(r));
+  });
+
+  /** A 1200x630 share card for an open block: side, size, token, pay token, answers, time left. Never a price. */
+  app.get("/rfqs/:id/card.png", async (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    const p = pub(r) as { side?: "buy" | "sell"; quoteCount: number; status: string };
+    const chain = deskOf(r).chainId;
+    const [tok, pm] = await Promise.all([tokenMeta(getAddress(r.token), chain), tokenMeta(getAddress(r.pay_token), chain)]);
+    const amount = r.amount ? Number(BigInt(r.amount)) / 10 ** tok.decimals : null;
+    const size = amount !== null ? `${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${tok.symbol}` : `~$${Math.round(r.size_usd ?? 0).toLocaleString("en-US")} of ${tok.symbol}`;
+    let renderBlockCard: typeof import("../card.ts").renderBlockCard;
+    try {
+      ({ renderBlockCard } = await import("../card.ts"));
+    } catch {
+      return c.json({ error: "share cards are unavailable on this server" }, 503);
+    }
+    const png = renderBlockCard({
+      side: p.side === "sell" ? "sell" : "buy",
+      size,
+      paySymbol: pm.symbol,
+      answers: p.quoteCount,
+      secondsLeft: r.expires_at - now(),
+      open: r.status === "open",
+      id: r.id,
+      site: cardHost,
+    });
+    return c.body(new Uint8Array(png), 200, { "content-type": "image/png", "cache-control": "public, max-age=60" });
+  });
+
+  app.post("/rfqs/:id/cancel", (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash)) return c.json({ error: "unauthorized" }, 401);
+    if (r.status !== "open") return c.json({ error: `rfq is ${r.status}` }, 409);
+    db.prepare("UPDATE rfqs SET status = 'cancelled' WHERE id = ?").run(r.id);
+    db.prepare("UPDATE quotes SET status = 'rejected' WHERE rfq_id = ? AND status = 'pending'").run(r.id);
+    return c.json({ ok: true });
+  });
+
+  // ─────────────────────────── sealed quotes (seller offers) ───────────────────────────
+
+  const CreateQuote = z.object({
+    sellerEncPubKey: z.string().refine((s) => isB64(s, 32), "must be a base64 32-byte NaCl box public key"),
+    nonce: z.string().refine((s) => isB64(s, 24), "must be a base64 24-byte nonce"),
+    ciphertext: z.string().max(MAX_CIPHERTEXT_B64).refine((s) => isB64(s), "must be base64"),
+  });
+
+  /**
+   * The seller encrypts their offer to the buyer's public key (nacl.box) in the browser.
+   * The server only ever sees ciphertext: it can't read prices, and nobody else can front-run them.
+   */
+  app.post("/rfqs/:id/quotes", async (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (r.status !== "open" || r.expires_at <= now()) return c.json({ error: "rfq is closed" }, 409);
+    if (quoteCount(r.id) >= MAX_QUOTES_PER_RFQ) return c.json({ error: "too many quotes on this rfq" }, 409);
+    const body = CreateQuote.parse(await c.req.json());
+    const id = newId();
+    const quoteToken = newToken();
+    db.prepare(
+      `INSERT INTO quotes (id, rfq_id, quote_hash, seller_enc_pubkey, nonce, ciphertext, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, r.id, hashToken(quoteToken), body.sellerEncPubKey, body.nonce, body.ciphertext, now());
+    activity.add({ kind: "answered", ref: id, rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: r.amount, sizeUsd: r.size_usd, at: now() });
+    return c.json({ quoteId: id, quoteToken }, 201);
+  });
+
+  /** The poster reads the sealed answers (still encrypted; decrypted client-side). */
+  app.get("/rfqs/:id/quotes", (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash)) return c.json({ error: "unauthorized" }, 401);
+    const rows = db.prepare("SELECT * FROM quotes WHERE rfq_id = ? ORDER BY created_at").all(r.id) as unknown as QuoteRow[];
+    return c.json(
+      rows.map((q) => ({
+        id: q.id,
+        sellerEncPubKey: q.seller_enc_pubkey,
+        nonce: q.nonce,
+        ciphertext: q.ciphertext,
+        createdAt: q.created_at,
+        status: q.status,
+      })),
+    );
+  });
+
+  const Accept = z.object({ quoteId: z.string().min(1), terms: TermsSchema });
+
+  /** The poster picks an answer and fixes the on-chain terms both sides will deposit against. */
+  app.post("/rfqs/:id/accept", async (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash)) return c.json({ error: "unauthorized" }, 401);
+    if (r.status !== "open") return c.json({ error: `rfq is ${r.status}` }, 409);
+    if (now() > r.expires_at + ACCEPT_GRACE) return c.json({ error: "acceptance window has passed" }, 409);
+
+    const { quoteId, terms } = Accept.parse(await c.req.json());
+    const q = db.prepare("SELECT * FROM quotes WHERE id = ? AND rfq_id = ?").get(quoteId, r.id) as unknown as
+      | QuoteRow
+      | undefined;
+    if (!q) return c.json({ error: "quote not found" }, 404);
+    if (q.status !== "pending") return c.json({ error: `that answer is already ${q.status}` }, 409);
+    const partial = !!r.partial;
+    const fills = fillsOf(r);
+    // the deal settles on the posting's own desk: its escrow, its chain
+    const desk = deskOf(r);
+
+    const problems: string[] = [];
+    if (terms.token !== r.token) problems.push("terms.token differs from the rfq token");
+    if (terms.payToken !== r.pay_token) problems.push("terms.payToken differs from the rfq payToken");
+    if (r.amount && !partial && terms.amount !== BigInt(r.amount)) problems.push("terms.amount differs from the rfq amount");
+    if (r.amount && partial && terms.amount > BigInt(r.amount) - fills.sum) problems.push("terms.amount is more than what's left to fill");
+    if (terms.deadline <= BigInt(now() + 60)) problems.push("terms.deadline must be at least 60s away");
+    if (terms.deadline > BigInt(now() + MAX_DEAL_WINDOW)) problems.push("terms.deadline is more than 7 days away");
+    if (terms.buyer === terms.seller) problems.push("buyer and seller must differ");
+    // A party naming itself as referrer would take back half the protocol fee. The contract can't stop a
+    // second wallet, but the obvious self-referral is refused here.
+    const zero = "0x0000000000000000000000000000000000000000";
+    if (terms.referrer !== zero && [terms.buyer, terms.seller, terms.sellerPayout].includes(terms.referrer))
+      problems.push("terms.referrer can't be the buyer, the seller or the seller's payout address");
+    if (problems.length) return c.json({ error: "invalid terms", problems }, 400);
+
+    const id = dealId(terms);
+    const termsJson = JSON.stringify(termsToJson(terms));
+    // A fixed size is complete once fills cover it; a whole-block posting is complete at its first deal.
+    const complete = !partial || (r.amount !== null && fills.sum + terms.amount >= BigInt(r.amount));
+    db.exec("BEGIN");
+    try {
+      // the first deal also goes on the posting itself, for clients that read a single deal
+      const first = fills.count === 0;
+      const res = db
+        .prepare(
+          `UPDATE rfqs SET status = ?, accepted_quote_id = CASE WHEN ? THEN ? ELSE accepted_quote_id END,
+             deal_id = CASE WHEN ? THEN ? ELSE deal_id END, terms_json = CASE WHEN ? THEN ? ELSE terms_json END,
+             escrow = CASE WHEN ? THEN ? ELSE escrow END
+           WHERE id = ? AND status = 'open'`,
+        )
+        .run(complete ? "accepted" : "open", first ? 1 : 0, q.id, first ? 1 : 0, id, first ? 1 : 0, termsJson, first ? 1 : 0, desk.escrow, r.id);
+      if (Number(res.changes) !== 1) throw new Error("race");
+      const won = db
+        .prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ? WHERE id = ? AND status = 'pending'")
+        .run(id, termsJson, desk.escrow, q.id);
+      if (Number(won.changes) !== 1) throw new Error("race");
+      if (complete) db.prepare("UPDATE quotes SET status = 'rejected' WHERE rfq_id = ? AND status = 'pending'").run(r.id);
+      db.exec("COMMIT");
+    } catch {
+      db.exec("ROLLBACK");
+      return c.json({ error: "rfq is no longer open" }, 409);
+    }
+    activity.add({ kind: "accepted", ref: id, rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: terms.amount.toString(), sizeUsd: null, at: now() });
+    return c.json({ dealId: id, terms: termsToJson(terms), escrow: desk.escrow, chainId: desk.chainId, quoteId: q.id, complete });
+  });
+
+  /** The poster re-reads the accepted deal (e.g. after reopening their private link). */
+  app.get("/rfqs/:id/deal", (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash)) return c.json({ error: "unauthorized" }, 401);
+    if (!r.terms_json) return c.json({ error: "no accepted deal yet" }, 404);
+    return c.json({
+      dealId: r.deal_id,
+      quoteId: r.accepted_quote_id,
+      terms: JSON.parse(r.terms_json),
+      escrow: escrowOf(r, deskOf(r)),
+      chainId: deskOf(r).chainId,
+    });
+  });
+
+  /** Every deal on this posting: one per accepted answer (partial fills), oldest first. */
+  app.get("/rfqs/:id/deals", (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash)) return c.json({ error: "unauthorized" }, 401);
+    const f = fillsOf(r);
+    return c.json({
+      partial: !!r.partial,
+      complete: r.status === "accepted",
+      filledAmount: f.amount,
+      /** where new fills settle; each deal below carries its own escrow */
+      escrow: deskOf(r).escrow,
+      chainId: deskOf(r).chainId,
+      deals: f.rows.map((q) => ({
+        quoteId: q.id,
+        dealId: q.deal_id,
+        terms: q.terms_json ? JSON.parse(q.terms_json) : null,
+        settleTx: q.settle_tx ?? null,
+        escrow: escrowOf(q, deskOf(r)),
+      })),
+    });
+  });
+
+
+  /**
+   * Either side reports the transaction that settled their deal. No token needed: the server reads the
+   * chain and only records it if that transaction really settled this posting's deal.
+   */
+  app.post("/rfqs/:id/settled", async (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    const dealIds = new Set([r.deal_id, ...fillsOf(r).rows.map((q) => q.deal_id)].filter(Boolean).map((d) => d!.toLowerCase()));
+    if (!dealIds.size) return c.json({ error: "no accepted deal" }, 409);
+    const body = (await c.req.json().catch(() => null)) as { txHash?: unknown } | null;
+    const tx = typeof body?.txHash === "string" ? body.txHash : "";
+    if (!isHash(tx)) return c.json({ error: "invalid transaction hash" }, 400);
+    let rec: DealReceipt;
+    try {
+      rec = await receiptFor(tx as Hex, deskOf(r).chainId);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
+    }
+    const settled = rec.dealId.toLowerCase();
+    if (!dealIds.has(settled)) return c.json({ error: "that transaction settled a different deal" }, 400);
+    db.prepare("UPDATE quotes SET settle_tx = ? WHERE rfq_id = ? AND lower(deal_id) = ?").run(tx.toLowerCase(), r.id, settled);
+    if (r.deal_id && r.deal_id.toLowerCase() === settled) db.prepare("UPDATE rfqs SET settle_tx = ? WHERE id = ?").run(tx.toLowerCase(), r.id);
+    const rt = (rec.terms ?? {}) as Record<string, string | undefined>;
+    activity.add({
+      kind: "settled",
+      ref: settled,
+      rfqId: r.id,
+      side: r.side,
+      token: rt.token && isAddress(rt.token) ? getAddress(rt.token) : r.token,
+      payToken: rt.payToken && isAddress(rt.payToken) ? getAddress(rt.payToken) : r.pay_token,
+      amount: rt.amount && /^\d+$/.test(rt.amount) ? rt.amount : r.amount,
+      sizeUsd: rt.amount ? null : r.size_usd,
+      tx: tx.toLowerCase(),
+      at: now(),
+    });
+    await ensureVsDex(rec, deskOf(r).chainId).catch(() => {});
+    return c.json({ ok: true, txHash: tx.toLowerCase() });
+  });
+
+  /** The responder checks on their quote; once accepted they get the exact terms to deposit against. */
+  app.get("/quotes/:id", (c) => {
+    const q = db.prepare("SELECT * FROM quotes WHERE id = ?").get(c.req.param("id")) as unknown as QuoteRow | undefined;
+    if (!q) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
+    const r = rfq(q.rfq_id)!;
+    const won = q.status === "accepted";
+    return c.json({
+      id: q.id,
+      status: q.status,
+      rfq: pub(r),
+      dealId: won ? (q.deal_id ?? r.deal_id) : null,
+      terms: won ? JSON.parse(q.terms_json ?? r.terms_json ?? "null") : null,
+      escrow: won ? escrowOf(q.escrow ? q : r, deskOf(r)) : deskOf(r).escrow,
+      chainId: deskOf(r).chainId,
+    });
+  });
+}

@@ -1,0 +1,32 @@
+{
+  "name": "ombriq-mcp",
+  "version": "0.5.0",
+  "description": "MCP server for Ombriq: private OTC block trades on Elysium (Hyperliquid). Post sealed bids, read encrypted offers, settle through an adminless contract.",
+  "type": "module",
+  "bin": {
+    "ombriq-mcp": "bin/ombriq-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "prepack": "npm --prefix ../../backend run build:mcp"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "otc",
+    "elysium",
+    "hyperliquid",
+    "privacy",
+    "defi",
+    "ai-agents"
+  ],
+  "author": "Ombriq",
+  "license": "MIT"
+}

@@ -1,0 +1,40 @@
+# Changelog
+
+Notable changes for people who use or build on the desk. Dates are UTC.
+
+## 2026-12-02: first public release
+
+The code is public. The desk runs at [ombriq.com](https://ombriq.com).
+
+### Trading
+
+- OTC requests to buy or sell any ERC-20 on Elysium, with quotes encrypted to the requester's key in the maker's browser and signed by the maker's wallet.
+- Settlement through `OtcEscrow`: no owner, pause or upgrade. The second deposit swaps both legs. Unsettled deals refund after their deadline.
+- Partial fills: several makers can fill one request, and each part settles as its own deal.
+- Pay in HYPE, KNTQ or $OMBRIQ. Fees are flat (2%, or 1.5% with $OMBRIQ) and capped at 2.5% in code. Fees buy and burn $OMBRIQ through `BuyBurnVault`.
+- Referrals: half the fee goes to whoever brought the trader, paid by the escrow at settlement.
+- Veil delivery: sellers deliver from a one-time wallet and the relayer pays the gas.
+- Every deposit first checks that the escrow's bytecode matches the published build and this desk's settings.
+
+### Elysium
+
+- The desk's own RPC (`/api/rpc`) posts signed transactions through Elysium's inbox on HyperEVM and pays that gas. Sends that arrive together share one post.
+- Bridge: HYPE onto Elysium in one signature, and withdrawals back to HyperEVM with the claim built for you.
+- Veil swap: trade any Montra launch from a one-time wallet made in the browser.
+
+### Stocks
+
+- Tokenized stocks priced live from their own HyperCore markets, with a size check that compares the order book against the desk.
+- A second desk on HyperEVM for stocks, paid in HYPE, USDC or KNTQ (escrow not deployed yet).
+- Agents can trade stocks on HyperCore through the SDK and the MCP server, optionally from a one-time account.
+
+### Agents and developers
+
+- JavaScript SDK at `/api/sdk/ombriq.mjs`, an OpenAPI description at `/api/openapi.json`, and `ombriq-mcp` (0.5.0) with the maker autopilot.
+- An elizaOS plugin (`plugin-ombriq`) and a read-only Hugging Face space.
+
+### The site
+
+- Markets, the desk, live requests, portfolio, receipts, stats, a slippage calculator, docs and the security page, all built for phones as well.
+- Real token logos. Montra launch images are fetched and checked by the server and served from `/api/logo/<address>`, so browsers never load third-party image hosts.
+- Off-site encrypted database backups to S3-compatible storage, and low-balance alerts for the relayer.

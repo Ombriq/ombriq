@@ -1,0 +1,656 @@
+/*
+ * The desk's design system. Black, one mint accent (Hyperliquid's), huge tight display type, mono for the
+ * machine's voice (status, addresses, tags). Dense like a trading terminal where it shows data.
+ * Classes are prefixed rm- so they never collide with the older pages' styles while those are rebuilt.
+ */
+
+:root {
+  /* surfaces, darkest first */
+  --rm-bg-0: #000000;
+  --rm-bg-1: #060708;
+  --rm-bg-2: #0c0e10;
+  --rm-bg-3: #15181b;
+  --rm-line: #1b1f23;
+  --rm-line-2: #2a3035;
+  /* text, three steps */
+  --rm-fg: #f2f5f4;
+  --rm-fg-2: #a3abaa;
+  --rm-fg-3: #6a7371;
+  /* the one accent: primary action, the brand, live things */
+  --rm-accent: #8cf7de;
+  --rm-accent-hi: #b9fcec;
+  --rm-accent-ink: #00140f;
+  --rm-accent-soft: rgb(140 247 222 / 0.1);
+  /* the market's two directions */
+  --rm-up: #3ddc84;
+  --rm-up-soft: rgb(61 220 132 / 0.1);
+  --rm-down: #ff5c74;
+  --rm-down-soft: rgb(255 92 116 / 0.1);
+  /* tags only (what kind of thing a chip is) */
+  --rm-cool: #e3ece9;
+  --rm-violet: #c9d6d2;
+  --rm-amber: #ffbd66;
+
+  --rm-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --rm-text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --rm-code: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
+
+  /* type scale: 16px, ratio 1.25 */
+  --rm-t-xs: 0.75rem;
+  --rm-t-sm: 0.8125rem;
+  --rm-t-md: 0.875rem;
+  --rm-t-base: 1rem;
+  --rm-t-lg: 1.25rem;
+  --rm-t-xl: 1.5625rem;
+  --rm-t-2xl: 1.953rem;
+  --rm-t-3xl: 2.441rem;
+  --rm-t-4xl: 3.052rem;
+
+  --rm-r-1: 4px;
+  --rm-r-2: 8px;
+  --rm-r-3: 12px;
+  --rm-r-4: 18px;
+
+  --rm-gap: 16px;
+  --rm-page: 1440px;
+}
+
+/* ───────────────────────── base ───────────────────────── */
+
+body.rm {
+  background: var(--rm-bg-1);
+  color: var(--rm-fg);
+  font-family: var(--rm-text);
+  font-size: var(--rm-t-md);
+  line-height: 1.5;
+  font-feature-settings: "cv11" 1, "ss01" 1;
+  -webkit-font-smoothing: antialiased;
+}
+.rm :where(h1, h2, h3) {
+  font-family: var(--rm-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin: 0;
+  color: var(--rm-fg);
+}
+.rm h1 {
+  font-size: var(--rm-t-3xl);
+}
+.rm h2 {
+  font-size: var(--rm-t-xl);
+}
+.rm h3 {
+  font-size: var(--rm-t-lg);
+  font-weight: 600;
+}
+.rm :where(a) {
+  color: inherit;
+}
+.rm :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+.rm :focus-visible {
+  outline: 2px solid var(--rm-accent);
+  outline-offset: 2px;
+  border-radius: var(--rm-r-1);
+}
+.rm-muted {
+  color: var(--rm-fg-3);
+}
+.rm-soft {
+  color: var(--rm-fg-2);
+}
+.rm-up {
+  color: var(--rm-up);
+}
+.rm-down {
+  color: var(--rm-down);
+}
+.rm-code {
+  font-family: var(--rm-code);
+  font-size: 0.92em;
+}
+.rm-wrap {
+  max-width: var(--rm-page);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+/* the old stylesheet narrows and grids every <main>; room pages lay themselves out */
+main.rm-main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+}
+.rm .logo-mark {
+  border-radius: 0;
+  box-shadow: none;
+}
+.rm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ───────────────────────── controls ───────────────────────── */
+
+.rm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--rm-r-2);
+  border: 1px solid var(--rm-line-2);
+  background: transparent;
+  color: var(--rm-fg);
+  font-weight: 600;
+  font-size: var(--rm-t-md);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+.rm-btn:hover {
+  background: var(--rm-bg-3);
+}
+.rm-btn.primary {
+  background: var(--rm-accent);
+  border-color: var(--rm-accent);
+  color: var(--rm-accent-ink);
+}
+.rm-btn.primary:hover {
+  background: var(--rm-accent-hi);
+  border-color: var(--rm-accent-hi);
+  box-shadow: 0 0 28px rgb(140 247 222 / 0.35);
+}
+.rm-btn.buy {
+  background: var(--rm-up);
+  border-color: var(--rm-up);
+  color: #00180b;
+}
+.rm-btn.sell {
+  background: var(--rm-down);
+  border-color: var(--rm-down);
+  color: #22000a;
+}
+.rm-btn.quiet {
+  border-color: transparent;
+  color: var(--rm-fg-2);
+}
+.rm-btn.quiet:hover {
+  color: var(--rm-fg);
+}
+.rm-btn.sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--rm-t-sm);
+  border-radius: var(--rm-r-1);
+}
+.rm-btn.lg {
+  height: 44px;
+  padding: 0 22px;
+  font-size: var(--rm-t-base);
+}
+.rm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* segmented tabs: one choice of a few */
+.rm-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--rm-bg-0);
+  border: 1px solid var(--rm-line);
+  border-radius: var(--rm-r-2);
+}
+.rm-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--rm-fg-3);
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font-weight: 500;
+  font-size: var(--rm-t-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rm-seg button:hover {
+  color: var(--rm-fg);
+}
+.rm-seg button[aria-pressed="true"],
+.rm-seg button[aria-selected="true"] {
+  background: var(--rm-bg-3);
+  color: var(--rm-fg);
+  box-shadow: inset 0 0 0 1px var(--rm-line-2);
+}
+.rm-seg.sm button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: var(--rm-t-sm);
+}
+
+.rm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--rm-r-1);
+  border: 1px solid var(--rm-line);
+  background: var(--rm-bg-2);
+  color: var(--rm-fg-2);
+  font-size: var(--rm-t-sm);
+  cursor: pointer;
+}
+.rm-chip:hover,
+.rm-chip[aria-pressed="true"] {
+  border-color: var(--rm-accent);
+  color: var(--rm-fg);
+}
+
+.rm-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--rm-r-2);
+  border: 1px solid var(--rm-line);
+  background: var(--rm-bg-0);
+}
+.rm-field:focus-within {
+  border-color: var(--rm-accent);
+}
+.rm-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: var(--rm-t-md);
+}
+.rm-field input::placeholder {
+  color: var(--rm-fg-3);
+}
+.rm-kbd {
+  font-family: var(--rm-code);
+  font-size: 11px;
+  color: var(--rm-fg-3);
+  border: 1px solid var(--rm-line);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+/* stage of a Montra launch */
+.rm-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rm-t-xs);
+  color: var(--rm-fg-2);
+  white-space: nowrap;
+}
+.rm-stage .bar {
+  width: 46px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rm-bg-3);
+  overflow: hidden;
+}
+.rm-stage .bar i {
+  display: block;
+  height: 100%;
+  background: var(--rm-accent);
+}
+.rm-stage.done {
+  color: var(--rm-up);
+}
+
+/* ───────────────────────── the sealed block (the signature) ───────────────────────── */
+
+/* a price nobody but the poster can read: a redaction bar */
+.rm-redact {
+  display: inline-block;
+  height: 0.95em;
+  width: var(--w, 4.5em);
+  vertical-align: -0.12em;
+  border-radius: 2px;
+  background: repeating-linear-gradient(-55deg, #0b1412 0 5px, #15221f 5px 8px);
+  box-shadow: inset 0 0 0 1px rgb(140 247 222 / 0.22);
+}
+/* the brass seal */
+.rm-seal {
+  --s: 22px;
+  width: var(--s);
+  height: var(--s);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--rm-r-1);
+  background: var(--rm-accent-soft);
+  color: var(--rm-accent);
+  box-shadow: inset 0 0 0 1px rgb(140 247 222 / 0.4);
+}
+.rm-seal svg {
+  width: 56%;
+  height: 56%;
+}
+.rm-seal.lg {
+  --s: 44px;
+}
+
+/* ───────────────────────── shell ───────────────────────── */
+
+.rm-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgb(6 7 8 / 0.78);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rm-line);
+}
+.rm-top .rm-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 60px;
+  max-width: none;
+}
+.rm-brand .logo-mark {
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.rm-brand:hover .logo-mark {
+  transform: rotate(90deg);
+}
+.rm-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-family: var(--rm-display);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.22em;
+}
+.rm-nav {
+  display: flex;
+  gap: 2px;
+}
+.rm-nav a,
+.rm-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--rm-r-2);
+  color: var(--rm-fg-2);
+  text-decoration: none;
+  font-weight: 500;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.rm-nav a:hover,
+.rm-nav button:hover {
+  color: var(--rm-fg);
+  background: var(--rm-bg-2);
+}
+.rm-nav a[aria-current="page"] {
+  color: var(--rm-fg);
+  background: var(--rm-bg-3);
+}
+.rm-top .rm-search {
+  flex: 1;
+  max-width: 420px;
+  margin-left: auto;
+}
+.rm-more {
+  position: relative;
+}
+.rm-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 260px;
+  padding: 6px;
+  background: var(--rm-bg-2);
+  border: 1px solid var(--rm-line-2);
+  border-radius: var(--rm-r-3);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.45);
+}
+.rm-menu a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--rm-r-2);
+  text-decoration: none;
+  color: var(--rm-fg);
+  height: auto;
+}
+.rm-menu a:hover {
+  background: var(--rm-bg-3);
+}
+.rm-menu small {
+  display: block;
+  color: var(--rm-fg-3);
+  font-size: var(--rm-t-xs);
+}
+.rm-burger {
+  display: none;
+}
+.rm-foot {
+  border-top: 1px solid var(--rm-line);
+  margin-top: 64px;
+  padding: 28px 0 40px;
+  color: var(--rm-fg-3);
+  font-size: var(--rm-t-sm);
+}
+.rm-foot .rm-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: baseline;
+}
+.rm-foot a {
+  color: var(--rm-fg-2);
+  text-decoration: none;
+}
+.rm-foot a:hover {
+  color: var(--rm-fg);
+}
+
+/* ───────────────────────── panels and tables ───────────────────────── */
+
+.rm-panel {
+  background: var(--rm-bg-2);
+  border: 1px solid var(--rm-line);
+  border-radius: var(--rm-r-3);
+}
+.rm-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.rm-tbl th {
+  position: sticky;
+  top: 60px;
+  z-index: 2;
+  background: var(--rm-bg-1);
+  text-align: right;
+  font-weight: 500;
+  font-size: var(--rm-t-xs);
+  color: var(--rm-fg-3);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rm-line);
+  white-space: nowrap;
+  font-family: var(--rm-text);
+  letter-spacing: 0;
+  text-transform: none;
+  vertical-align: middle;
+}
+.rm-tbl th:first-child,
+.rm-tbl td:first-child {
+  text-align: left;
+}
+.rm-tbl td {
+  text-align: right;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rm-line);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.rm-tbl tbody tr {
+  cursor: pointer;
+}
+.rm-tbl tbody tr:hover td {
+  background: var(--rm-bg-2);
+}
+.rm-tbl .rm-tok {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rm-tbl .rm-tok b {
+  font-weight: 600;
+  color: var(--rm-fg);
+}
+.rm-tbl .rm-tok span:not(.rm-avatar) {
+  display: block;
+  font-size: var(--rm-t-xs);
+  color: var(--rm-fg-3);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rm-tbl .act {
+  display: inline-flex;
+  gap: 6px;
+}
+.rm-avatar {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--rm-bg-3);
+  display: inline-grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--rm-fg-2);
+  border: 1px solid var(--rm-line);
+}
+.rm-avatar.letters {
+  background: hsl(var(--h, 140) 32% 24%);
+  color: hsl(var(--h, 140) 70% 82%);
+  border-color: hsl(var(--h, 140) 30% 32%);
+  letter-spacing: 0.02em;
+}
+.rm-skel {
+  display: inline-block;
+  height: 10px;
+  width: var(--w, 60px);
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--rm-bg-2), var(--rm-bg-3), var(--rm-bg-2));
+  background-size: 200% 100%;
+  animation: rm-shimmer 1.4s linear infinite;
+}
+@keyframes rm-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.rm-empty {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--rm-fg-2);
+}
+.rm-empty p {
+  margin: 6px 0 16px;
+  color: var(--rm-fg-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rm *,
+  .rm *::before,
+  .rm *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 980px) {
+  .rm-nav,
+  .rm-top .rm-search {
+    display: none;
+  }
+  .rm-burger {
+    display: inline-flex;
+    margin-left: auto;
+  }
+  .rm-nav.open {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: 60px;
+    left: 0;
+    right: 0;
+    padding: 10px 16px 16px;
+    background: var(--rm-bg-1);
+    border-bottom: 1px solid var(--rm-line);
+  }
+  .rm-wrap {
+    padding: 0 16px;
+  }
+  .rm h1 {
+    font-size: var(--rm-t-2xl);
+  }
+  /* a row of tabs wider than the phone scrolls sideways instead of pushing the page */
+  .rm-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rm-seg button {
+    flex: none;
+  }
+}
+@media (max-width: 520px) {
+  .rm-top .rm-wrap {
+    gap: 8px;
+  }
+  .rm-brand {
+    font-size: var(--rm-t-base);
+    gap: 8px;
+  }
+  .rm-top .rm-btn {
+    padding-inline: 12px;
+  }
+}
+
+/* pushes the wallet to the right when the header has no search */
+.rm-grow {
+  flex: 1;
+}
+
+@media (max-width: 420px) {
+  .rm-top .rm-wrap {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .rm-top .rm-btn {
+    padding-inline: 10px;
+  }
+}
