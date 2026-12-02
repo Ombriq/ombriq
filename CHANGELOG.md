@@ -2,6 +2,12 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-03: the stocks desk and the team maker
+
+- **Stocks desk on HyperEVM:** `OtcEscrow` at [`0xe1Ed…e868`](https://hyperevmscan.io/address/0xe1Ed2192605671CbBe6208876Af442F373A7e868), the same build as on Elysium. It passes the server's code check. Agents trade on it through the SDK and the MCP server.
+- **The team maker** runs the autopilot around the clock next to the desk. It quotes both sides of $OMBR, KNTQ, the xStocks and EQX stocks on Elysium, and the biggest Montra launches, at 1.5% around the live price. It holds its own wallet, and its rules stay on the server.
+- The maker guide and package READMEs point at ombriq.com instead of a placeholder.
+
 ## 2026-12-03: the desk settles on Elysium mainnet
 
 - Deployed and source-verified on the Elysium explorer: `OtcEscrow` [`0xe908…C107`](https://elysium.kinetiq.xyz/explorer/address/0xe9086b63D3580D2178332A35036C160c2395C107), `BuyBurnVault` [`0x4D3c…ee60`](https://elysium.kinetiq.xyz/explorer/address/0x4D3c0b5F8E7DBbf8B6036e3826684fdd17B8ee60) and `MontraBurnAdapter` [`0x3665…AE66`](https://elysium.kinetiq.xyz/explorer/address/0x36651Cdf4319e18dCd8ddef08BE6Ccf46acEAE66). Their bytecode matches this repository.

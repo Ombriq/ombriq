@@ -28,3 +28,11 @@ Compiler: solc 0.8.24, optimizer on, 10,000 runs, EVM `cancun`.
 | Montra registry | `0xF1E2FA75422F889e565F3142bdbf60B28dce2aa7` | Elysium; names the LaunchRouter, LaunchLens and PoolManager |
 | Elysium inbox | `0xce59f8B65ad41C9DAE4c07A0571a39824bD92cff` | HyperEVM (999); `sendL2Message` and `depositEth` |
 | ArbSys | `0x0000000000000000000000000000000000000064` | Elysium; `withdrawEth` to HyperEVM |
+
+## HyperEVM (chain id 999): the stocks desk
+
+| Contract | Address | Deploy tx | Notes |
+|---|---|---|---|
+| `OtcEscrow` | [`0xe1Ed2192605671CbBe6208876Af442F373A7e868`](https://hyperevmscan.io/address/0xe1Ed2192605671CbBe6208876Af442F373A7e868) | [`0x4fc3…3d2d`](https://hyperevmscan.io/tx/0x4fc35965b0e12f4ebdf305f33eb8502795699c70ae1b0288858eed9be6e43d2d) | The same build as on Elysium. Pays in HYPE or USDC (2%) or KNTQ (1.5%). Fees go to the team wallet `0x3f09…4beF`, which bridges them to Elysium for the buy-and-burn |
+
+Constructor: `OtcEscrow("Ombriq", USDC 0xb88339CB7199b77E23DB6E890353E22632Ba630f, fee wallet 0x3f0950CBa738b132E14CE3980163065613454beF, KNTQ 0x000000000000780555bD0BCA3791f89f9542c2d6)`.

@@ -20,7 +20,8 @@ tar czf - --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --
 if [[ "${1:-}" == "--env" ]] || ! "${SSH[@]}" "test -f $DIR/deploy/.env"; then
   : "${SITE_HOST:?set SITE_HOST, e.g. SITE_HOST=ombriq.com}"
   echo "· sending the settings for https://$SITE_HOST"
-  grep -vE '^(PUBLIC_URL|DB_PATH|PORT|SITE_HOST|TEST_HOST)=' backend/.env \
+  # the contract deployer's key never goes to the server: it only paid for the deploy
+  grep -vE '^(PUBLIC_URL|DB_PATH|PORT|SITE_HOST|TEST_HOST|DEPLOYER_PRIVATE_KEY)=' backend/.env \
     | { cat; printf 'PUBLIC_URL=https://%s\nSITE_HOST=%s\nTEST_HOST=%s\n' "$SITE_HOST" "$SITE_HOST" "${TEST_HOST:-}"; } \
     | "${SSH[@]}" "umask 077 && cat > $DIR/deploy/.env"
 fi

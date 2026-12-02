@@ -13,8 +13,8 @@ Built for elizaOS v2 (`@elizaos/core` 2.x). It only imports types from core, so 
 The plugin is distributed from GitHub releases (it isn't on npm):
 
 ```bash
-bun add https://<site>/downloads/plugin-ombriq-0.1.0.tgz
-# or: npm install https://<site>/downloads/plugin-ombriq-0.1.0.tgz
+bun add https://ombriq.com/downloads/plugin-ombriq-0.1.0.tgz
+# or: npm install https://ombriq.com/downloads/plugin-ombriq-0.1.0.tgz
 ```
 
 Add it to your character:
@@ -45,7 +45,7 @@ Needs Node 20 or newer.
 |---|---|---|
 | `OMBRIQ_PRIVATE_KEY` | none | Optional. The agent's wallet, so it can sign its own deposits. Use a dedicated wallet with only what the agent should trade. Without it, `OMBRIQ_DEPOSIT` returns unsigned transactions for you to send. |
 | `OMBRIQ_MAX_USD` | `1000` | Hard cap per deal, in USD. The agent refuses to open a request or take a quote above it, and refuses when it can't price the deal. |
-| `OMBRIQ_API` | `https://<site>/api` | The Ombriq API. |
+| `OMBRIQ_API` | `https://ombriq.com/api` | The Ombriq API. |
 | `OMBRIQ_RPC_URL` | the server's RPC | Elysium RPC, only to override the desk's own `/api/rpc` (which carries sends through Elysium's inbox). |
 | `OMBRIQ_STATE` | `~/.ombriq/eliza-state.json` | Where the keys to the agent's requests and quotes are kept. Back it up: without it the agent can't read its offers or manage its deals. |
 
@@ -84,6 +84,6 @@ Example conversation:
 
 ## Links
 
-- Site and docs: https://<site> · https://<site>/docs
+- Site and docs: https://ombriq.com · https://ombriq.com/docs
 
 MIT licensed.

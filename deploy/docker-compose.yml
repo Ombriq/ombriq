@@ -44,8 +44,35 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "5" }
 
+  # The team's maker: the autopilot quoting requests by its rules, 24/7 (see MAKERS.md). Same image, its own
+  # wallet. It gets only MAKER_PRIVATE_KEY from the settings, never the rest of .env (the relayer key stays out).
+  # Its rules live on the server, outside the repository: /opt/blockroom/maker/rules.json. Without a key or a
+  # rules file it waits instead of crash-looping.
+  maker:
+    image: blockroom:latest
+    container_name: blockroom-maker
+    restart: unless-stopped
+    depends_on: [blockroom]
+    # the image's health check asks for the API on this container's own port, which only the desk serves
+    healthcheck:
+      disable: true
+    environment:
+      OMBRIQ_PRIVATE_KEY: ${MAKER_PRIVATE_KEY:-}
+      OMBRIQ_API: http://blockroom:8787/api
+      OMBRIQ_STATE: /maker-state/state.json
+    volumes:
+      - /opt/blockroom/maker:/maker:ro
+      - maker-state:/maker-state
+    command: ["sh", "-c", "until [ -n \"$$OMBRIQ_PRIVATE_KEY\" ] && [ -f /maker/rules.json ]; do echo 'maker: waiting for MAKER_PRIVATE_KEY and /maker/rules.json'; sleep 300; done; exec node src/mcp/stdio.ts autopilot /maker/rules.json"]
+    networks:
+      - coolify
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
 volumes:
   blockroom-data:
+  maker-state:
 
 networks:
   coolify:

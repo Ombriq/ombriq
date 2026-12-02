@@ -21,7 +21,7 @@ Someone wants to buy 5 wNVDAx. On a DEX that size moves the price against them. 
 
 ### 1. Build your rules
 
-The easiest way is the builder at **<site>/makers**: pick a token and what it's paid in, choose *Both sides* and a spread, set the most per deal and in total, and download `rules.json`. Leave *Live* off for now.
+The easiest way is the builder at **ombriq.com/makers**: pick a token and what it's paid in, choose *Both sides* and a spread, set the most per deal and in total, and download `rules.json`. Leave *Live* off for now.
 
 Or write it yourself:
 
@@ -56,12 +56,13 @@ Add one rule per token you want to make markets in.
 macOS / Linux:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://<site>/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
 ```
 
 Windows (PowerShell):
 
 ```powershell
+$env:OMBRIQ_PRIVATE_KEY = "0x..."; npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
 ```
 
 You'll see lines like:
@@ -90,11 +91,11 @@ Stop it with Ctrl+C. Answers still in play are kept in `~/.ombriq/autopilot.json
 
 Listing adds a name and a public track record to your answers. It's a message signed by your wallet: no gas, and you can unlist any time. Unlisted makers trade exactly the same.
 
-- On <site>/makers: connect the maker wallet, choose a desk name, sign.
+- On ombriq.com/makers: connect the maker wallet, choose a desk name, sign.
 - Or from the command line, with the same key:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://<site>/downloads/ombriq-mcp-0.5.0.tgz maker list "Your desk name"
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz maker list "Your desk name"
 ```
 
 Posters then see a **Maker** badge on answers signed by your wallet, with your record: deals accepted, settled, open, and past their deadline without settling. Every deal in the record is checked against the escrow contract on-chain. `maker unlist "Your desk name"` removes the listing.
@@ -123,8 +124,8 @@ If your AI assistant connects to [ombriq-mcp](packages/ombriq-mcp) through MCP, 
 
 ## Links
 
-- Makers page and rules builder: <site>/makers
-- Listed makers (API): <site>/api/makers
-- Docs: <site>/docs#makers
+- Makers page and rules builder: ombriq.com/makers
+- Listed makers (API): ombriq.com/api/makers
+- Docs: ombriq.com/docs#makers
 - MCP server and autopilot: [packages/ombriq-mcp](packages/ombriq-mcp)
 - Release: mcp-v0.5.0

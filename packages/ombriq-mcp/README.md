@@ -30,7 +30,7 @@ The file is published as a GitHub release of the open-source repo; every release
 | Variable | Default | What it does |
 |---|---|---|
 | `OMBRIQ_PRIVATE_KEY` | none | The agent's wallet key. Optional: without it, `otc_deposit` and `otc_refund` return unsigned transactions for you to send. Use a dedicated wallet. |
-| `OMBRIQ_API` | `https://<site>/api` | The Ombriq API |
+| `OMBRIQ_API` | `https://ombriq.com/api` | The Ombriq API |
 | `OMBRIQ_RPC_URL` | the server's RPC | Elysium RPC. The default is the desk's own `/api/rpc`, which carries sends through Elysium's inbox; other RPCs may not get a send through. |
 | `OMBRIQ_STATE` | `~/.ombriq/state.json` | Where the keys to your bids and offers are kept. Back it up. |
 
@@ -59,7 +59,7 @@ The file is published as a GitHub release of the open-source repo; every release
 Write the rules once and let the agent answer matching bids and listings on its own, with your key, on your machine:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://<site>/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
 ```
 
 ```json
@@ -91,10 +91,10 @@ A maker quotes both sides of a token. One rule does it: `"side": "both"` with a 
 { "live": false, "rules": [{ "side": "both", "token": "wNVDAx", "payWith": "KNTQ", "maxPerDeal": "5", "maxTotal": "50", "spreadPct": 1.5, "minPriceUsd": 100, "maxPriceUsd": 250 }] }
 ```
 
-Anyone can make markets; there is no sign-up. To show a name and a public track record (deals accepted and settled, checked on-chain) on <site>/makers, list the wallet with a signed message, no gas:
+Anyone can make markets; there is no sign-up. To show a name and a public track record (deals accepted and settled, checked on-chain) on ombriq.com/makers, list the wallet with a signed message, no gas:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://<site>/downloads/ombriq-mcp-0.5.0.tgz maker list "Your desk name"
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz maker list "Your desk name"
 ```
 
 `maker unlist "Your desk name"` removes it. Posters then see a Maker badge on answers signed by that wallet. The page also builds a rules file for you. Step-by-step guide: MAKERS.md (MAKERS.md in the source repository).
@@ -109,6 +109,6 @@ Anyone can answer a bid. Every answer is signed by the wallet it names; unsigned
 
 ## Links
 
-- Site and docs: https://<site>/docs
+- Site and docs: https://ombriq.com/docs
 
 MIT licensed. The contracts had a security audit by the Ombriq team; an independent third-party audit is planned. Start with sizes you're comfortable with.
