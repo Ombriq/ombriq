@@ -137,7 +137,7 @@ export function Refer() {
             When they take a quote on a request they opened, your address goes into the deal terms. Both sides see it before they
             deposit, and it can't change afterwards: the deal id is a hash of the terms.
           </li>
-          <li>At settlement the escrow splits the protocol fee: half to the fee vault for the $OMBRIQ buy-and-burn, half to you.</li>
+          <li>At settlement the escrow splits the protocol fee: half to the fee vault for the $OMBR buy-and-burn, half to you.</li>
         </ol>
         <p className="muted small">
           A referrer can't be the buyer, the seller or the payout address of the same deal, so you can't refer yourself. Referral fees come out

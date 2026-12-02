@@ -50,7 +50,7 @@ The file is published as a GitHub release of the open-source repo; every release
 | `otc_deposit` | Deposit your side (signs, or returns unsigned transactions) |
 | `otc_refund` | Refund after the deadline |
 | `otc_receipt` | Receipt of a settled deal, how it compared with a DEX market order, and its share card |
-| `otc_stats` | Desk totals: deals, volume, fees, $OMBRIQ burned, saved vs DEX |
+| `otc_stats` | Desk totals: deals, volume, fees, $OMBR burned, saved vs DEX |
 | `otc_price` | Spot price of a Montra launch, from its Uniswap v4 pool on Elysium |
 | `otc_autopilot_preview` | Dry-run autopilot rules against the live desk: what it would answer, at what size and price |
 

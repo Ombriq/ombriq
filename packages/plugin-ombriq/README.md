@@ -79,7 +79,7 @@ Example conversation:
 - The escrow has no owner, admin key, pause or upgrade; it's verified on Sourcify. Funds only move to settle a deal or refund it after the deadline.
 - Payment locks first: a seller only deposits after the buyer has paid in.
 - The agent only accepts answers whose wallet signature checks out, and never above `OMBRIQ_MAX_USD`.
-- Fees are charged only at settlement (2.5% under $10k, 2% from $10k, 1.5% from $100k; a flat 1.5% burned when paid in $OMBRIQ).
+- Fees are charged only at settlement (2.5% under $10k, 2% from $10k, 1.5% from $100k; a flat 1.5% burned when paid in $OMBR).
 - Trades are final once settled. Give the agent a wallet that holds only what it should trade.
 
 ## Links

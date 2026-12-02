@@ -4,7 +4,7 @@ import { loadConfig } from "../src/config.ts";
 
 describe("platform token settings from the environment", () => {
   it("is empty until the token launches on Montra", () => {
-    assert.deepEqual(loadConfig({}).platformToken, { address: null, symbol: "OMBRIQ", montraUrl: null, discountMin: null });
+    assert.deepEqual(loadConfig({}).platformToken, { address: null, symbol: "OMBR", montraUrl: null, discountMin: null });
   });
 
   it("reads the address, symbol and discount threshold, and links its Montra page", () => {
@@ -25,7 +25,7 @@ describe("platform token settings from the environment", () => {
       PLATFORM_TOKEN_SYMBOL: "<script>",
       PLATFORM_TOKEN_DISCOUNT_MIN: "lots",
     }).platformToken;
-    assert.deepEqual(t, { address: null, symbol: "OMBRIQ", montraUrl: null, discountMin: null });
+    assert.deepEqual(t, { address: null, symbol: "OMBR", montraUrl: null, discountMin: null });
   });
 });
 

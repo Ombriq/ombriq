@@ -63,7 +63,7 @@ if (process.argv[2] === "autopilot") {
     process.exit(1);
   }
   const cfg = JSON.parse(readFileSync(file, "utf8")) as AutopilotConfig;
-  // tokens may be named by symbol ("NVDA", "$OMBRIQ"): check everything else now, each token once it's resolved
+  // tokens may be named by symbol ("NVDA", "$OMBR"): check everything else now, each token once it's resolved
   const problems = Array.isArray(cfg?.rules)
     ? validateConfig({ ...cfg, rules: cfg.rules.map((r) => ({ ...r, token: "0x0000000000000000000000000000000000000001" })) })
     : validateConfig(cfg);

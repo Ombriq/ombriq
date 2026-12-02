@@ -162,8 +162,8 @@ export function ControlPanel() {
         {r.burnedAtDead && (
           <div className="ctl-card">
             <span className="ctl-k mono">AT THE BURN ADDRESS</span>
-            <b>{num(r.burnedAtDead, 18, 0)} $OMBRIQ</b>
-            <p className="muted small">Everything ever sent to 0x…dEaD, from any source: the vault, deals paid in $OMBRIQ, buybacks and others.</p>
+            <b>{num(r.burnedAtDead, 18, 0)} $OMBR</b>
+            <p className="muted small">Everything ever sent to 0x…dEaD, from any source: the vault, deals paid in $OMBR, buybacks and others.</p>
           </div>
         )}
       </div>

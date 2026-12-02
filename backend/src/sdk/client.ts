@@ -1011,7 +1011,7 @@ export class OtcAgent {
 
   private marketsList: Promise<{ symbol: string; address: Address }[]> | null = null;
 
-  /** "wNVDAx", "KNTQ", "$OMBRIQ" or a 0x address → the token's address. Symbols come from the server's listed markets. */
+  /** "wNVDAx", "KNTQ", "$OMBR" or a 0x address → the token's address. Symbols come from the server's listed markets. */
   async resolveToken(token: string): Promise<Address> {
     const t = token.trim().replace(/^\$/, "");
     if (isAddress(t)) return getAddress(t);

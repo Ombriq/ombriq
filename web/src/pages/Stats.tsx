@@ -9,7 +9,7 @@ import { fmtCompactUsd, fmtPrice, usePlatformMarket } from "./PlatformMarket.tsx
 const num = (v: string, decimals: number, max = 2) => Number(formatUnits(BigInt(v), decimals)).toLocaleString("en-US", { maximumFractionDigits: max });
 const usd = (n: number) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 1000 ? 2 : 0 });
 
-/** Amount per pay currency: "1.2 HYPE + 3,400 KNTQ + 50,000 OMBRIQ", or "0" when all are zero. */
+/** Amount per pay currency: "1.2 HYPE + 3,400 KNTQ + 50,000 OMBR", or "0" when all are zero. */
 function both(a: { hype: string; kntq: string; platform?: string }) {
   const parts = [];
   if (BigInt(a.hype) > 0n) parts.push(`${num(a.hype, 18, 4)} HYPE`);
@@ -35,7 +35,7 @@ export function Stats() {
     return () => clearInterval(t);
   }, []);
 
-  const sym = "$" + (PLATFORM_TOKEN.symbol ?? "OMBRIQ").replace(/^\$/, "");
+  const sym = "$" + (PLATFORM_TOKEN.symbol ?? "OMBR").replace(/^\$/, "");
   const sum = (k: "hype" | "kntq" | "platform") => (BigInt(s?.fees.protocol[k] ?? "0") + BigInt(s?.fees.referrer[k] ?? "0")).toString();
   const fees = s ? { hype: sum("hype"), kntq: sum("kntq"), platform: sum("platform") } : null;
   const burnedOnSettle = BigInt(s?.burnedOnSettle ?? "0");

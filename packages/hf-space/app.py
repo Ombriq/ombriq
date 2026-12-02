@@ -183,7 +183,7 @@ def slippage_table(size_usd: float = 50000.0, side: str = "buy") -> list[dict]:
 
 
 def desk_stats() -> dict:
-    """Ombriq desk totals read from the chain: deals accepted and settled, settled volume, fees, $OMBRIQ burned and savings versus DEX market orders.
+    """Ombriq desk totals read from the chain: deals accepted and settled, settled volume, fees, $OMBR burned and savings versus DEX market orders.
 
     Returns:
         The desk summary as published on the site's /stats page.

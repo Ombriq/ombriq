@@ -225,7 +225,7 @@ function Hero({ ticks }: { ticks: Tick[] }) {
           <span>
             <i className="rm-live" /> Dark pool · live on Hyperliquid
           </span>
-          <span>Elysium · HyperEVM</span>
+          <TokenCA />
         </p>
         <div className="h4-bottom">
           <h1 className="h4-h1">
@@ -249,6 +249,25 @@ function Hero({ ticks }: { ticks: Tick[] }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The platform token's contract address, to check and copy before anyone trades it; the chains until it's set. */
+function TokenCA() {
+  const [done, setDone] = useState(false);
+  const a = PLATFORM_TOKEN.address;
+  if (!a) return <span>Elysium · HyperEVM</span>;
+  const copy = () => navigator.clipboard.writeText(a).then(() => (setDone(true), setTimeout(() => setDone(false), 1500)));
+  return (
+    <span className="h4-ca">
+      <b>${PLATFORM_TOKEN.symbol}</b>
+      <a href={PLATFORM_TOKEN.montraUrl ?? `https://montramarkets.xyz/token/${a.toLowerCase()}`} target="_blank" rel="noreferrer" title={`${a}, on Montra`}>
+        {a.slice(0, 6)}…{a.slice(-4)}
+      </a>
+      <button type="button" onClick={copy} aria-label={`Copy the $${PLATFORM_TOKEN.symbol} contract address`}>
+        {done ? "copied" : "copy"}
+      </button>
+    </span>
   );
 }
 

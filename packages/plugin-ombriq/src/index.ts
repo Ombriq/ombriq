@@ -64,7 +64,7 @@ function maxUsd(runtime: IAgentRuntime): number {
 
 type MarketRow = { symbol: string; address: string; name?: string };
 
-/** "wNVDAx", "kntq", "$OMBRIQ" or a 0x address → checksummed address. */
+/** "wNVDAx", "kntq", "$OMBR" or a 0x address → checksummed address. */
 async function resolveToken(otc: OtcAgent, token: string): Promise<{ address: `0x${string}`; symbol: string }> {
   const t = token.trim().replace(/^\$/, "");
   if (isAddress(t)) return { address: getAddress(t), symbol: t };

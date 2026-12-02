@@ -15,7 +15,7 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
   {
     n: "00",
     title: "Live today",
-    blurb: "Running today: the OTC desk with encrypted quotes and atomic settlement, privacy tools, agent access, public stats, referrals and $OMBRIQ with buy-and-burn.",
+    blurb: "Running today: the OTC desk with encrypted quotes and atomic settlement, privacy tools, agent access, public stats, referrals and $OMBR with buy-and-burn.",
     items: [
       { t: "Encrypted buy and sell requests", d: "Ask for a price to buy or to sell. Quotes are encrypted to your key in the maker's browser.", s: "live", size: "L", g: "Trading desk" },
       { t: "OTC desk", d: "Swap-style widget: size in USD or tokens, HYPE, KNTQ or the platform token, reply window.", s: "live", size: "M", g: "Trading desk" },
@@ -39,12 +39,12 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
       { t: "Contracts on Elysium", d: "Escrow, fee vault and Montra burn route, tested against Elysium mainnet's real pools and stock tokens.", s: "live", size: "S", g: "Trust and transparency" },
       { t: "Veil swap", d: "Swap any Montra launch from a one-time wallet made in your browser: the trade and the tokens stay off your main wallet.", s: "live", size: "M", g: "Trust and transparency" },
       { t: "Elysium RPC and Bridge", d: "The desk's RPC posts your signed transactions into Elysium's inbox on HyperEVM; the Bridge brings HYPE over in one signature.", s: "live", size: "M", g: "Trust and transparency" },
-      { t: "Stats and burn tracker", d: "Settled volume, deals, fees and the $OMBRIQ buy-and-burn, checked against the contracts.", s: "live", size: "S", doc: "stats", g: "Trust and transparency" },
+      { t: "Stats and burn tracker", d: "Settled volume, deals, fees and the $OMBR buy-and-burn, checked against the contracts.", s: "live", size: "S", doc: "stats", g: "Trust and transparency" },
       { t: "Fee vault on a multisig", d: "The vault's owner and keeper are a 2-of-3 Safe: every change and every burn needs two signers.", s: "live", size: "S", doc: "multisig", g: "Trust and transparency" },
-      { t: "Platform token on Montra", d: "The platform token launches on Montra, in its own Uniswap v4 pool, and is plugged into the fee vault.", s: "next", size: "L", doc: "token", g: "$OMBRIQ and growth" },
-      { t: "Buy-and-burn + holder discount", d: "Deal fees go to a vault that can only buy and burn $OMBRIQ (half goes to the referrer when there is one); holders pay 0.5% less.", s: "live", size: "L", doc: "token", g: "$OMBRIQ and growth" },
-      { t: "Referral program", d: "Share a link, earn half the protocol fee on deals you bring, paid by the escrow at settlement.", s: "live", size: "S", doc: "referrals", g: "$OMBRIQ and growth" },
-      { t: "Pay with $OMBRIQ", d: "Deals can be paid in $OMBRIQ: a flat 1.5% fee, burned by the escrow in the settlement transaction.", s: "live", size: "M", doc: "pay-ombriq", g: "$OMBRIQ and growth" },
+      { t: "Platform token on Montra", d: "The platform token launches on Montra, in its own Uniswap v4 pool, and is plugged into the fee vault.", s: "next", size: "L", doc: "token", g: "$OMBR and growth" },
+      { t: "Buy-and-burn + holder discount", d: "Deal fees go to a vault that can only buy and burn $OMBR (half goes to the referrer when there is one); holders pay 0.5% less.", s: "live", size: "L", doc: "token", g: "$OMBR and growth" },
+      { t: "Referral program", d: "Share a link, earn half the protocol fee on deals you bring, paid by the escrow at settlement.", s: "live", size: "S", doc: "referrals", g: "$OMBR and growth" },
+      { t: "Pay with $OMBR", d: "Deals can be paid in $OMBR: a flat 1.5% fee, burned by the escrow in the settlement transaction.", s: "live", size: "M", doc: "pay-ombriq", g: "$OMBR and growth" },
     ],
   },
   {
@@ -85,15 +85,15 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
   },
 ];
 
-/** Items that go live with $OMBRIQ: flipped at render, once the server provides the token address. */
+/** Items that go live with $OMBR: flipped at render, once the server provides the token address. */
 const TOKEN_ITEMS = new Set(["Platform token on Montra"]);
 const withLaunch = (it: Item): Item => {
   const a = PLATFORM_TOKEN.address;
   if (TOKEN_ITEMS.has(it.t) && a)
     return { ...it, s: "live", d: `$${PLATFORM_TOKEN.symbol} is live on Montra (${a.slice(0, 6)}…${a.slice(-4)}) and plugged into the fee vault.` };
-  // the vault was pointed at $OMBRIQ on-chain; the threshold shown comes from the server
+  // the vault was pointed at $OMBR on-chain; the threshold shown comes from the server
   if (it.t === "Buy-and-burn + holder discount" && a && PLATFORM_TOKEN.discountMin)
-    return { ...it, s: "live", d: `Holders of ${PLATFORM_TOKEN.discountMin}+ $OMBRIQ pay 0.5% less. Deal fees go to a vault that can only buy and burn $OMBRIQ; when a deal has a referrer, half the fee goes to them instead.` };
+    return { ...it, s: "live", d: `Holders of ${PLATFORM_TOKEN.discountMin}+ $OMBR pay 0.5% less. Deal fees go to a vault that can only buy and burn $OMBR; when a deal has a referrer, half the fee goes to them instead.` };
   return it;
 };
 

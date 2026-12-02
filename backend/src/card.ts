@@ -68,7 +68,7 @@ export function cardSvg(d: CardData): string {
     800,
     d.fee.burned ? "FEE BURNED" : "FEE TO BUY-AND-BURN",
     `${fmtNum(d.fee.amount)} ${d.fee.symbol}`,
-    d.fee.burned ? "sent to 0x…dEaD at settlement" : "buys $OMBRIQ and burns it",
+    d.fee.burned ? "sent to 0x…dEaD at settlement" : "buys $OMBR and burns it",
     d.fee.burned,
   );
   const dealUsd = v ? ` · ${fmtUsd(v.dealUsd)}` : "";

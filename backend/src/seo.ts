@@ -28,7 +28,7 @@ const EXPLORER = "https://elysium.kinetiq.xyz/explorer";
 
 function pages(f: SiteFacts): Record<string, Page> {
   const N = f.productName ?? "Ombriq";
-  const T = `$${f.tokenSymbol ?? "OMBRIQ"}`;
+  const T = `$${f.tokenSymbol ?? "OMBR"}`;
   const FAQ: [string, string][] = [
     ["Is there a sign-up?", "No. Opening a request gives you a key link, and that link is the whole account. Guard it like a seed phrase."],
     [
@@ -164,7 +164,7 @@ const nav = `<nav><a href="/">Home</a> · <a href="/otc">OTC desk</a> · <a href
 
 function factsHtml(f: SiteFacts): string {
   const ex = (f.explorerUrl ?? EXPLORER).replace(/\/+$/, "");
-  const T = `$${f.tokenSymbol ?? "OMBRIQ"}`;
+  const T = `$${f.tokenSymbol ?? "OMBR"}`;
   const token = f.tokenAddress
     ? `<p><b>${esc(T)} token contract (Elysium, chain id 99901):</b> <a href="${ex}/address/${esc(f.tokenAddress)}">${esc(f.tokenAddress)}</a> · <a href="https://montramarkets.xyz/token/${esc(f.tokenAddress.toLowerCase())}">on Montra</a></p>`
     : "";

@@ -880,7 +880,7 @@ POST ${origin}/api/rfqs                 open a buy or sell request
 POST ${origin}/api/rfqs/{id}/quotes     send an encrypted quote
 POST ${origin}/api/rfqs/{id}/accept     take one (needs the key link)
 GET  ${origin}/api/token/{address}      ERC-20 facts read on-chain
-GET  ${origin}/api/stats                desk totals and the $OMBRIQ burns
+GET  ${origin}/api/stats                desk totals and the $OMBR burns
 GET  ${origin}/api/referrals/{address}  what a referrer earned
 GET  ${origin}/api/makers               listed makers and their track record
 GET  ${origin}/api/openapi.json         the full spec`}</Code>

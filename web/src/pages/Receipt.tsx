@@ -54,7 +54,7 @@ export function Receipt({ tx }: { tx: Hex }) {
   const tweet = [
     `Settled ${qty} ${tok.symbol} off the book on ${mention()}: one fixed price, zero slippage, both legs swapped atomically.`,
     v && v.buyerSavedUsd !== null && v.buyerSavedUsd > 0 ? `Buyer ${signed(v.buyerSavedUsd)} vs a DEX market buy.` : "",
-    pay.symbol === "OMBRIQ" ? `${Number(formatUnits(BigInt(r.protocolFee), pay.decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 })} $OMBRIQ fee burned.` : "",
+    pay.symbol === "OMBR" ? `${Number(formatUnits(BigInt(r.protocolFee), pay.decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 })} $OMBR fee burned.` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -141,7 +141,7 @@ export function Receipt({ tx }: { tx: Hex }) {
           <dd>
             {f(totalFee.toString())}
             {BigInt(r.referrerFee) > 0n && <span className="muted small"> (half to the referrer)</span>}
-            {pay.symbol === "OMBRIQ" && <span className="muted small"> · burned</span>}
+            {pay.symbol === "OMBR" && <span className="muted small"> · burned</span>}
           </dd>
           {BigInt(r.relayerFee) > 0n && (
             <>

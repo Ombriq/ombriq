@@ -22,7 +22,7 @@ export function usePlatformMarket(): TokenMarket | null {
   return useMarket(PLATFORM_TOKEN.address as Address | null);
 }
 
-/** One line of $OMBRIQ market facts: price, market cap, liquidity, 24h change. */
+/** One line of $OMBR market facts: price, market cap, liquidity, 24h change. */
 export function PlatformMarketStrip({ m }: { m: TokenMarket | null }) {
   const T = PLATFORM_TOKEN.symbol;
   if (!PLATFORM_TOKEN.address) return null;
@@ -54,7 +54,7 @@ export function PlatformMarketStrip({ m }: { m: TokenMarket | null }) {
 }
 
 /**
- * Holder discount check: does this wallet hold enough $OMBRIQ for 0.5% off? Reads the balance
+ * Holder discount check: does this wallet hold enough $OMBR for 0.5% off? Reads the balance
  * on-chain; the same rule the escrow applies at settlement (either side holding is enough).
  */
 export function HolderCheck({ m }: { m: TokenMarket | null }) {

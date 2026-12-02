@@ -45,7 +45,7 @@ export function XIcon({ size = 16 }: { size?: number }) {
  *  - discountMin: the holding (whole tokens) set in BuyBurnVault.setPlatformToken
  */
 export const PLATFORM_TOKEN = {
-  symbol: "OMBRIQ",
+  symbol: "OMBR",
   address: null as `0x${string}` | null,
   montraUrl: null as string | null,
   discountMin: null as string | null,

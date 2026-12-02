@@ -8,7 +8,7 @@ Ombriq is an OTC desk for large trades on Elysium (Hyperliquid's rollup on Hyper
 
 ## How a trade works
 
-1. **Request.** Say what you want: token, amount, what you pay with (HYPE, KNTQ or $OMBRIQ) and how long makers have to reply. You get a key link. There are no accounts; the link is the account.
+1. **Request.** Say what you want: token, amount, what you pay with (HYPE, KNTQ or $OMBR) and how long makers have to reply. You get a key link. There are no accounts; the link is the account.
 2. **Quotes.** Makers encrypt their price in their own browser to your public key (NaCl box) and sign it with the wallet they'll pay from. Our server only ever stores ciphertext.
 3. **Take one.** Taking a quote fixes the terms. The deal id is the hash of those terms, so nobody can redirect a deposit afterwards.
 4. **Settle.** The payment goes in first, then the tokens. The second deposit swaps both legs atomically. If the deadline passes, each side takes back what it put in.
@@ -20,8 +20,8 @@ It's private, not anonymous. Once someone deposits, the deal terms are on chain 
 ## What the contracts guarantee
 
 - `OtcEscrow` has no owner, no pause and no upgrade. Funds leave it only to settle a deal or refund it.
-- Fees are flat and capped at 2.5% in code: 2% when paid in HYPE or KNTQ (1.5% if you hold $OMBRIQ), 1.5% when paid in $OMBRIQ, which is burned at settlement. A referrer gets half the fee, paid by the escrow in the same transaction.
-- `BuyBurnVault` can spend fees in exactly one way: buy $OMBRIQ on its Montra pool through `MontraBurnAdapter` and send it to `0x…dEaD`. Its owner is a Safe, and a new burn route waits two days in public behind `FeeTimelock`.
+- Fees are flat and capped at 2.5% in code: 2% when paid in HYPE or KNTQ (1.5% if you hold $OMBR), 1.5% when paid in $OMBR, which is burned at settlement. A referrer gets half the fee, paid by the escrow in the same transaction.
+- `BuyBurnVault` can spend fees in exactly one way: buy $OMBR on its Montra pool through `MontraBurnAdapter` and send it to `0x…dEaD`. Its owner is a Safe, and a new burn route waits two days in public behind `FeeTimelock`.
 
 Addresses are in [DEPLOYMENTS.md](DEPLOYMENTS.md). The threat model and what the server can and can't see are in [SECURITY.md](SECURITY.md).
 

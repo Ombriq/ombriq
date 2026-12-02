@@ -22,7 +22,7 @@ const DEPLOYER = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2
 const canRun = existsSync(ART) && spawnSync("anvil", ["--version"]).status === 0;
 // the constructor wants KNTQ and the platform token to be contracts (and different): stand-in tokens, deployed below
 let KNTQ: Address;
-let OMBRIQ: Address;
+let OMBR: Address;
 const VAULT: Address = "0x00000000000000000000000000000000000000b2";
 
 let anvil: ChildProcess | undefined;
@@ -51,7 +51,7 @@ before(async () => {
     }
   }
   KNTQ = await deploy("Mocks.sol", "MockToken", ["Kinetiq", "KNTQ", 18]);
-  OMBRIQ = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBRIQ", 18]);
+  OMBR = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBR", 18]);
 });
 after(() => anvil?.kill());
 
@@ -63,13 +63,13 @@ describe("escrow code check", { skip: !canRun && "anvil or forge build output mi
   });
 
   it("passes Ombriq's escrow with its expected values, whatever they are", async () => {
-    const escrow = await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", KNTQ, VAULT, OMBRIQ]);
-    const r = await checkEscrow(pc, escrow, { chainId: 31337, productName: "Ombriq", quoteToken: KNTQ, burnToken: OMBRIQ, feeRecipient: VAULT });
+    const escrow = await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", KNTQ, VAULT, OMBR]);
+    const r = await checkEscrow(pc, escrow, { chainId: 31337, productName: "Ombriq", quoteToken: KNTQ, burnToken: OMBR, feeRecipient: VAULT });
     assert.deepEqual(r, { address: getAddress(escrow), code: true, ok: true, problems: [] });
     // the same code deployed with other constructor values is still the escrow's code: then the values decide
     // another desk's deployment: other name, the tokens swapped, fees to someone else
-    const other = await deploy("OtcEscrow.sol", "OtcEscrow", ["Other desk", OMBRIQ, "0x00000000000000000000000000000000000000d4", KNTQ]);
-    const o = await checkEscrow(pc, other, { chainId: 31337, productName: "Ombriq", quoteToken: KNTQ, burnToken: OMBRIQ, feeRecipient: VAULT });
+    const other = await deploy("OtcEscrow.sol", "OtcEscrow", ["Other desk", OMBR, "0x00000000000000000000000000000000000000d4", KNTQ]);
+    const o = await checkEscrow(pc, other, { chainId: 31337, productName: "Ombriq", quoteToken: KNTQ, burnToken: OMBR, feeRecipient: VAULT });
     assert.equal(o.code, true, "it is the escrow's code");
     assert.equal(o.ok, false);
     assert.equal(o.problems.length, 5, o.problems.join("; "));
@@ -91,7 +91,7 @@ describe("escrow code check", { skip: !canRun && "anvil or forge build output mi
     const empty = await checkEscrow(pc, "0x000000000000000000000000000000000000dEaD", { chainId: 31337, productName: "Ombriq" });
     assert.match(empty.problems[0], /no contract/);
     // one changed byte outside the immutable slots changes the hash
-    const code = (await pc.getCode({ address: await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", KNTQ, VAULT, OMBRIQ]) }))!;
+    const code = (await pc.getCode({ address: await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", KNTQ, VAULT, OMBR]) }))!;
     assert.equal(maskedCodeHash(code), ESCROW_FINGERPRINT.maskedCodeHash);
     const i = 2 + 2 * 100; // byte 100, before the first immutable slot
     const tampered = `${code.slice(0, i)}${code.slice(i, i + 2) === "00" ? "01" : "00"}${code.slice(i + 2)}` as Hex;

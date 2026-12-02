@@ -68,8 +68,8 @@ function parsePlatformToken(env: NodeJS.ProcessEnv): Config["platformToken"] {
       console.warn("PLATFORM_TOKEN_ADDRESS is not a valid address; ignored.");
     }
   }
-  const sym = env.PLATFORM_TOKEN_SYMBOL?.trim().replace(/^\$/, "") || "OMBRIQ";
-  const symbol = /^[A-Za-z0-9]{1,12}$/.test(sym) ? sym.toUpperCase() : "OMBRIQ";
+  const sym = env.PLATFORM_TOKEN_SYMBOL?.trim().replace(/^\$/, "") || "OMBR";
+  const symbol = /^[A-Za-z0-9]{1,12}$/.test(sym) ? sym.toUpperCase() : "OMBR";
   const min = env.PLATFORM_TOKEN_DISCOUNT_MIN?.replace(/[,_\s]/g, "") || null;
   const discountMin = min && /^\d{1,30}$/.test(min) ? Number(min).toLocaleString("en-US") : null;
   return { address, symbol, montraUrl: address ? MONTRA.tokenUrl(address) : null, discountMin };

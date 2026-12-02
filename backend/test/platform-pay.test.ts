@@ -10,7 +10,7 @@ import { clients } from "../src/chain.ts";
 
 const KNTQ = "0x00000000000000000000000000000000000000A1";
 const ESCROW = "0x00000000000000000000000000000000000000E5";
-const OMBRIQ = "0x5D992fa5B7Da8EFde5FD36d24e81097Ed6aD4351"; // stands in for the platform token
+const OMBR = "0x5D992fa5B7Da8EFde5FD36d24e81097Ed6aD4351"; // stands in for the platform token
 const TOKEN = "0x1111111111111111111111111111111111111111";
 
 const fakeRelayer: Relayer = {
@@ -61,11 +61,11 @@ const rfq = (app: ReturnType<typeof setup>, extra: Record<string, unknown>) =>
 describe("paying in the platform token", () => {
   it("is off until the platform token is live", async () => {
     const app = setup();
-    const r = await rfq(app, { payToken: "OMBRIQ" });
+    const r = await rfq(app, { payToken: "OMBR" });
     assert.equal(r.status, 400);
-    assert.match(r.json.error, /OMBRIQ isn't available/);
+    assert.match(r.json.error, /OMBR isn't available/);
     assert.equal((await rfq(app, { payToken: "PLATFORM" })).status, 400);
-    assert.equal((await rfq(app, { payToken: OMBRIQ })).status, 400);
+    assert.equal((await rfq(app, { payToken: OMBR })).status, 400);
     const health = (await call(app, "GET", "/health")).json;
     assert.deepEqual(
       health.payTokens.map((p: any) => p.symbol),
@@ -74,29 +74,29 @@ describe("paying in the platform token", () => {
   });
 
   it("accepts it by symbol, PLATFORM or address once it is live", async () => {
-    const app = setup(OMBRIQ.toLowerCase()); // env value may come in any case
-    const bySymbol = await rfq(app, { payToken: "OMBRIQ" });
+    const app = setup(OMBR.toLowerCase()); // env value may come in any case
+    const bySymbol = await rfq(app, { payToken: "OMBR" });
     assert.equal(bySymbol.status, 201);
-    assert.equal((await rfq(app, { payToken: "ombriq" })).status, 201);
+    assert.equal((await rfq(app, { payToken: "ombr" })).status, 201);
     assert.equal((await rfq(app, { payToken: "PLATFORM" })).status, 201);
-    assert.equal((await rfq(app, { payToken: OMBRIQ.toLowerCase() })).status, 201);
+    assert.equal((await rfq(app, { payToken: OMBR.toLowerCase() })).status, 201);
     const listed = (await call(app, "GET", "/rfqs")).json;
-    assert.ok(listed.every((r: any) => r.payToken === OMBRIQ));
+    assert.ok(listed.every((r: any) => r.payToken === OMBR));
     assert.equal((await rfq(app, { payToken: TOKEN })).status, 400); // still no arbitrary tokens
   });
 
-  it("refuses trading OMBRIQ for OMBRIQ", async () => {
-    const app = setup(OMBRIQ);
-    const r = await rfq(app, { token: OMBRIQ, payToken: "OMBRIQ" });
+  it("refuses trading OMBR for OMBR", async () => {
+    const app = setup(OMBR);
+    const r = await rfq(app, { token: OMBR, payToken: "OMBR" });
     assert.equal(r.status, 400);
     // the platform token itself can still be traded for HYPE or KNTQ
-    assert.equal((await rfq(app, { token: OMBRIQ, payToken: "HYPE" })).status, 201);
+    assert.equal((await rfq(app, { token: OMBR, payToken: "HYPE" })).status, 201);
   });
 
   it("announces it with its burned 1.5% fee in /health, next to HYPE and KNTQ at 2%", async () => {
-    const health = (await call(setup(OMBRIQ), "GET", "/health")).json;
-    const ombriq = health.payTokens.find((p: any) => p.symbol === "OMBRIQ");
-    assert.deepEqual(ombriq, { symbol: "OMBRIQ", address: OMBRIQ, decimals: 18, feeBps: 150, feeBurned: true });
+    const health = (await call(setup(OMBR), "GET", "/health")).json;
+    const ombriq = health.payTokens.find((p: any) => p.symbol === "OMBR");
+    assert.deepEqual(ombriq, { symbol: "OMBR", address: OMBR, decimals: 18, feeBps: 150, feeBurned: true });
     assert.deepEqual(health.payTokens[0], { symbol: "HYPE", address: zeroAddress, decimals: 18, feeBps: 200, native: true });
     assert.equal(health.network.name, "Elysium");
     assert.equal(health.network.hyperEvm.inbox, "0xce59f8B65ad41C9DAE4c07A0571a39824bD92cff");
@@ -104,11 +104,11 @@ describe("paying in the platform token", () => {
 });
 
 describe("ghost relayer and platform-token deals", () => {
-  it("refuses to relay a deal paid in OMBRIQ", async () => {
+  it("refuses to relay a deal paid in OMBR", async () => {
     const cfg = loadConfig({
       ESCROW_ADDRESS: ESCROW,
       KNTQ_ADDRESS: KNTQ,
-      PLATFORM_TOKEN_ADDRESS: OMBRIQ,
+      PLATFORM_TOKEN_ADDRESS: OMBR,
       RELAYER_PRIVATE_KEY: `0x${"11".repeat(32)}`,
       RPC_URL: "http://127.0.0.1:1",
     });
@@ -122,7 +122,7 @@ describe("ghost relayer and platform-token deals", () => {
           seller: TOKEN,
           token: TOKEN,
           amount: 1n,
-          payToken: OMBRIQ,
+          payToken: OMBR,
           price: 1n,
           sellerPayout: TOKEN,
           relayerFee: 10n ** 18n,

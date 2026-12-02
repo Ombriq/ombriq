@@ -2,6 +2,12 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-03: $OMBR is live
+
+- **$OMBR** launched on Montra: [`0x6e50368e79439d13dEcc03206736FEB89f4436C9`](https://montramarkets.xyz/token/0x6e50368e79439d13decc03206736feb89f4436c9). Its contract address is on the front page with a copy button, so you can check it before you trade.
+- Deals can be paid in $OMBR (1.5% fee, burned at settlement) once the escrow is deployed.
+- The ticker is OMBR everywhere: the site, the API, the SDK, the MCP server and the docs.
+
 ## 2026-12-02: first public release
 
 The code is public. The desk runs at [ombriq.com](https://ombriq.com).
@@ -11,7 +17,7 @@ The code is public. The desk runs at [ombriq.com](https://ombriq.com).
 - OTC requests to buy or sell any ERC-20 on Elysium, with quotes encrypted to the requester's key in the maker's browser and signed by the maker's wallet.
 - Settlement through `OtcEscrow`: no owner, pause or upgrade. The second deposit swaps both legs. Unsettled deals refund after their deadline.
 - Partial fills: several makers can fill one request, and each part settles as its own deal.
-- Pay in HYPE, KNTQ or $OMBRIQ. Fees are flat (2%, or 1.5% with $OMBRIQ) and capped at 2.5% in code. Fees buy and burn $OMBRIQ through `BuyBurnVault`.
+- Pay in HYPE, KNTQ or $OMBR. Fees are flat (2%, or 1.5% with $OMBR) and capped at 2.5% in code. Fees buy and burn $OMBR through `BuyBurnVault`.
 - Referrals: half the fee goes to whoever brought the trader, paid by the escrow at settlement.
 - Veil delivery: sellers deliver from a one-time wallet and the relayer pays the gas.
 - Every deposit first checks that the escrow's bytecode matches the published build and this desk's settings.

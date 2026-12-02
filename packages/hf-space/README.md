@@ -28,7 +28,7 @@ Read-only MCP tools for Ombriq, a private OTC desk on Elysium (Hyperliquid): enc
 | `list_open_blocks` | Live buy and sell requests (prices encrypted): side, size, pay token, answers, time left, link to answer |
 | `market_check` | A token's DEX price and liquidity, and what a market order of your size would cost |
 | `slippage_table` | That cost for every listed market at once |
-| `desk_stats` | Deals, volume, fees, $OMBRIQ burned, savings vs DEX |
+| `desk_stats` | Deals, volume, fees, $OMBR burned, savings vs DEX |
 | `who_controls_what` | Escrow (no owner), fee vault owner and keeper, Safe signers, timelock queue, read live from the chain |
 | `how_to_trade` | How to run the trading MCP server locally |
 

@@ -5971,7 +5971,7 @@ html, body { overflow-x: clip; }
 .why-btn { display: inline-flex; align-items: center; margin-top: 10px; padding: 6px 11px; border-radius: 999px; border: 1px solid rgb(140 247 222 / 0.45); background: rgb(140 247 222 / 0.08); color: var(--green); font: 600 12px var(--mono); letter-spacing: 0.02em; text-decoration: none; white-space: nowrap; transition: background 0.2s, border-color 0.2s; width: fit-content; }
 .why-btn:hover { background: rgb(140 247 222 / 0.16); border-color: rgb(140 247 222 / 0.75); }
 
-/* $OMBRIQ contract-address bar above the header (shown once the token address is set on the server) */
+/* $OMBR contract-address bar above the header (shown once the token address is set on the server) */
 .ca-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 7px 16px; background: linear-gradient(90deg, rgb(140 247 222 / 0.10), rgb(140 247 222 / 0.18), rgb(140 247 222 / 0.10)); border-bottom: 1px solid rgb(140 247 222 / 0.28); font-size: 12.5px; color: var(--text); flex-wrap: wrap; }
 .ca-bar b { color: var(--green); font-family: var(--mono); letter-spacing: 0.04em; }
 .ca-bar-k { font: 600 10px var(--mono); letter-spacing: 0.12em; color: var(--muted); }
@@ -6184,7 +6184,7 @@ html, body { overflow-x: clip; }
   .brt-digits span { min-width: 56px; padding: 10px 6px; }
 }
 
-/* token band: $OMBRIQ market strip and holder check */
+/* token band: $OMBR market strip and holder check */
 .obm-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 18px; border: 1px solid rgb(140 247 222 / 0.22); border-radius: 14px; background: rgb(8 9 10 / 0.8); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 13px; }
 .obm-strip i { font-style: normal; font-size: 10.5px; letter-spacing: 0.14em; color: var(--muted); margin-right: 4px; }
 .obm-strip b { color: #f2f5f4; font-weight: 600; }
@@ -6207,11 +6207,11 @@ html, body { overflow-x: clip; }
   .obm-ref { margin-left: 0; width: 100%; }
 }
 
-/* links out to the DEX (small size) and to the desk for $OMBRIQ */
+/* links out to the DEX (small size) and to the desk for $OMBR */
 .mb-dex { display: inline-block; margin: 2px 0 4px; font-size: 12.5px; color: var(--green); }
 .tk-otc { color: #f2f5f4 !important; font-weight: 600; }
 
-/* token band: live $OMBRIQ chart (DexScreener embed) */
+/* token band: live $OMBR chart (DexScreener embed) */
 .obc { display: grid; gap: 10px; padding: 16px; border: 1px solid rgb(140 247 222 / 0.22); border-radius: 16px; background: rgb(8 9 10 / 0.8); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .obc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .obc-head a { color: var(--green); font-size: 12.5px; }

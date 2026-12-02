@@ -864,10 +864,51 @@ main.rm-main:has(.h4) ~ .rm-foot {
   .h4-stage {
     perspective-origin: 50% 34%;
   }
-  .h4-top span:last-child {
+  /* the chains line hides on a phone; the token's contract address stays, on its own line */
+  .h4-top {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .h4-top span:last-child:not(.h4-ca) {
     display: none;
   }
   .h4-hero {
     min-height: 700px;
   }
+}
+
+/* the token's contract address in the hero's top line: check it, copy it */
+.h4-ca {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.h4-ca b {
+  color: var(--rm-accent);
+  font-weight: 600;
+}
+.h4-ca a {
+  color: var(--rm-fg);
+  /* an address is case-sensitive to the eye (checksum): never uppercase it */
+  text-transform: none;
+  text-decoration: underline;
+  text-decoration-color: rgb(140 247 222 / 0.35);
+  text-underline-offset: 3px;
+}
+.h4-ca a:hover {
+  color: var(--rm-accent);
+}
+.h4-ca button {
+  padding: 3px 9px;
+  border: 1px solid rgb(140 247 222 / 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rm-accent);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.h4-ca button:hover {
+  background: rgb(140 247 222 / 0.1);
 }

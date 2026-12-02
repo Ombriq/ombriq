@@ -10,7 +10,7 @@ Fill this in from the output of `contracts/script/Deploy.s.sol` (see [DEPLOY.md]
 | `BuyBurnVault` | _pending_ | | owner: the team Safe (optionally behind `FeeTimelock`); keeper: the relayer key |
 | `MontraBurnAdapter` | _pending_ | | queued on the vault, live 2 days later via `applyAdapter()` |
 | `FeeTimelock` | _optional_ | | OpenZeppelin TimelockController, if the vault is handed to it |
-| Platform token | _pending_ | | launched on Montra |
+| Platform token, **$OMBR** | [`0x6e50368e79439d13dEcc03206736FEB89f4436C9`](https://montramarkets.xyz/token/0x6e50368e79439d13decc03206736feb89f4436c9) | | Ombriq (OMBR), 18 decimals, about 1 billion supply. A Montra launch paired with HYPE |
 
 Compiler: solc 0.8.24, optimizer on, 10,000 runs, EVM `cancun`.
 

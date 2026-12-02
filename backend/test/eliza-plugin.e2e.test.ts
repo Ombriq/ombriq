@@ -81,7 +81,7 @@ describe("elizaOS plugin on a real escrow", { skip: !canRun && "anvil or forge b
     const mock = parseAbi(["function mint(address,uint256)"]);
     kntq = await deploy("Mocks.sol", "MockToken", ["Kinetiq", "KNTQ", 18]);
     stock = await deploy("Mocks.sol", "MockToken", ["NVIDIA", "NVDA", 18]);
-    const ombriq = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBRIQ", 18]);
+    const ombriq = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBR", 18]);
     const vault = privateKeyToAccount(KEYS.deployer).address;
     const escrow = await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", kntq, vault, ombriq]);
     for (const [t, to, amt] of [

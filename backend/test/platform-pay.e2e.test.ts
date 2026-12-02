@@ -1,6 +1,6 @@
 /**
- * Paying in the platform token, end to end on a real OtcEscrow (anvil): the API takes an OMBRIQ-paid bid,
- * the SDK autopilot prices its offer in OMBRIQ, both sides deposit through the SDK, and the escrow
+ * Paying in the platform token, end to end on a real OtcEscrow (anvil): the API takes an OMBR-paid bid,
+ * the SDK autopilot prices its offer in OMBR, both sides deposit through the SDK, and the escrow
  * burns its 1.5% fee to the dead address while the seller gets the rest. Ghost mode is refused.
  * Skips when anvil or the forge build output is missing.
  */
@@ -73,7 +73,7 @@ describe("paying in the platform token on a real OtcEscrow", { skip: !canRun && 
     const mock = parseAbi(["function mint(address,uint256)", "function set(int256,uint256)"]);
     kntq = await deploy("Mocks.sol", "MockToken", ["Kinetiq", "KNTQ", 18]);
     stock = await deploy("Mocks.sol", "MockToken", ["Tesla xStock", "TSLAx", 18]);
-    ombriq = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBRIQ", 18]);
+    ombriq = await deploy("Mocks.sol", "MockToken", ["Ombriq", "OMBR", 18]);
     vault = privateKeyToAccount(generatePrivateKey()).address;
     // the vault is a plain address here: no holder discount
     const escrow = await deploy("OtcEscrow.sol", "OtcEscrow", ["Ombriq", kntq, vault, ombriq]);
@@ -105,16 +105,16 @@ describe("paying in the platform token on a real OtcEscrow", { skip: !canRun && 
     anvil?.kill();
   });
 
-  it("settles an OMBRIQ-paid deal and burns the 1.5% fee", async () => {
+  it("settles an OMBR-paid deal and burns the 1.5% fee", async () => {
     const buyer = agent(KEYS.buyer);
     const seller = agent(KEYS.seller);
     const health = await buyer.config();
     assert.deepEqual(
       health.payTokens?.map((p) => p.symbol),
-      ["HYPE", "KNTQ", "OMBRIQ"],
+      ["HYPE", "KNTQ", "OMBR"],
     );
 
-    // TSLAx at $200, OMBRIQ at $0.002: 100 TSLAx = $20,000 = 10,000,000 OMBRIQ
+    // TSLAx at $200, OMBR at $0.002: 100 TSLAx = $20,000 = 10,000,000 OMBR
     const quote = async (t: Address) => (getAddress(t) === ombriq ? { usd: 0.002, hypeUsd: 3000, kntqUsd: 1 } : { usd: 200, hypeUsd: 3000, kntqUsd: 1 });
     const ap = new Autopilot(
       seller,
@@ -125,7 +125,7 @@ describe("paying in the platform token on a real OtcEscrow", { skip: !canRun && 
         balanceOf: (a, w) => seller.balanceOf(a, w),
         decimals: (t) => seller.decimalsOf(t),
         kntq: kntq,
-        burnToken: health.payTokens!.find((p) => p.symbol === "OMBRIQ")!.address,
+        burnToken: health.payTokens!.find((p) => p.symbol === "OMBR")!.address,
       },
     );
 
@@ -135,10 +135,10 @@ describe("paying in the platform token on a real OtcEscrow", { skip: !canRun && 
     assert.match(t1.actions[0], /^sent offer 100 for 10000000\.000000 PLATFORM/);
 
     const offers = (await buyer.getOffers(bid.bidId)) as any[];
-    assert.equal(offers[0].payWith, "OMBRIQ");
+    assert.equal(offers[0].payWith, "OMBR");
     assert.equal(offers[0].totalPrice, "10000000");
     await buyer.acceptOffer({ bidId: bid.bidId, offerId: offers[0].offerId, fundingMinutes: 60 });
-    await buyer.deposit({ bidId: bid.bidId }); // approves OMBRIQ, then deposits
+    await buyer.deposit({ bidId: bid.bidId }); // approves OMBR, then deposits
 
     const dead0 = await bal(ombriq, DEAD);
     const seller0 = await bal(ombriq, addr(KEYS.seller));
@@ -146,14 +146,14 @@ describe("paying in the platform token on a real OtcEscrow", { skip: !canRun && 
     assert.ok(t2.actions.some((a) => /^deposited as seller/.test(a)), JSON.stringify(t2));
 
     const price = 10_000_000n * 10n ** 18n;
-    const fee = (price * 150n) / 10_000n; // 150,000 OMBRIQ
+    const fee = (price * 150n) / 10_000n; // 150,000 OMBR
     assert.equal(await bal(stock, addr(KEYS.buyer)), 100n * 10n ** 18n, "buyer got the stock");
     assert.equal((await bal(ombriq, DEAD)) - dead0, fee, "the fee was burned at the dead address");
     assert.equal((await bal(ombriq, addr(KEYS.seller))) - seller0, price - fee, "the seller got the rest");
     assert.equal(await bal(ombriq, vault), 0n, "nothing went to the fee vault");
   });
 
-  it("refuses ghost mode on OMBRIQ-paid deals", async () => {
+  it("refuses ghost mode on OMBR-paid deals", async () => {
     const buyer = agent(KEYS.buyer);
     const seller = agent(KEYS.seller);
     const bid = await buyer.createBid({ token: stock, amount: "10", payWith: "PLATFORM", replyMinutes: 60 });

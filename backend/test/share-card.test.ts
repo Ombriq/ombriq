@@ -38,9 +38,9 @@ describe("share card", () => {
   const data = {
     tokenSymbol: "NVDA",
     amount: 0.25,
-    paySymbol: "OMBRIQ",
+    paySymbol: "OMBR",
     paid: 20000,
-    fee: { amount: 300, symbol: "OMBRIQ", burned: true },
+    fee: { amount: 300, symbol: "OMBR", burned: true },
     vs: vsDex({ amount: 0.25, paid: 20000, tokenUsd: 180, payUsd: 0.0023, liquidityUsd: 400_000 }),
     timestamp: 1_794_980_000,
     txHash: `0x${"ab".repeat(32)}`,
@@ -65,7 +65,7 @@ describe("share card", () => {
     const svg = blockCardSvg({ side: "buy", size: "~$5,000 of NVDA", paySymbol: "KNTQ", answers: 2, secondsLeft: 3 * 3600 + 120, open: true, id: "abc123" });
     assert.ok(svg.includes("BUYING") && svg.includes("~$5,000 of NVDA") && svg.includes("quotes encrypted to the requester") && svg.includes("3h 2m"));
     assert.ok(!/\$\d+(\.\d+)? (per|each)/.test(svg));
-    const closed = blockCardSvg({ side: "sell", size: "1,000 TSLA", paySymbol: "OMBRIQ", answers: 0, secondsLeft: -5, open: true, id: "x" });
+    const closed = blockCardSvg({ side: "sell", size: "1,000 TSLA", paySymbol: "OMBR", answers: 0, secondsLeft: -5, open: true, id: "x" });
     assert.ok(closed.includes("CLOSED") && closed.includes("SELLING"));
     const png = renderBlockCard({ side: "buy", size: "10 NVDA", paySymbol: "HYPE", answers: 1, secondsLeft: 600, open: true, id: "y" });
     assert.equal(png.subarray(1, 4).toString(), "PNG");
