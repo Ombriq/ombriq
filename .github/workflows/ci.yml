@@ -41,12 +41,16 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             web/package-lock.json
+            packages/plugin-ombriq/package-lock.json
       - run: npm ci
         working-directory: backend
       # the backend checks that the web app and the SDK seal and sign answers the same way,
       # so it type-checks and imports web/src/lib too
       - run: npm ci
         working-directory: web
+      # and the elizaOS plugin, which wraps the same SDK
+      - run: npm ci
+        working-directory: packages/plugin-ombriq
       - run: npm run typecheck
         working-directory: backend
       # the SDK file the backend serves at /api/sdk/ombriq.mjs; one test loads it as a client would
@@ -70,6 +74,11 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            backend/package-lock.json
+      # the web app imports the escrow check from backend/src, which needs the backend's packages
+      - run: npm ci
+        working-directory: backend
       - run: npm ci
       - run: npm run build
