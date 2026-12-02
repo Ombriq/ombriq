@@ -6,10 +6,10 @@ Fill this in from the output of `contracts/script/Deploy.s.sol` (see [DEPLOY.md]
 
 | Contract | Address | Deploy tx | Notes |
 |---|---|---|---|
-| `OtcEscrow` | _pending_ | | no owner, admin, pause or upgrade; pays in HYPE, KNTQ or the platform token |
-| `BuyBurnVault` | _pending_ | | owner: the team Safe (optionally behind `FeeTimelock`); keeper: the relayer key |
-| `MontraBurnAdapter` | _pending_ | | queued on the vault, live 2 days later via `applyAdapter()` |
-| `FeeTimelock` | _optional_ | | OpenZeppelin TimelockController, if the vault is handed to it |
+| `OtcEscrow` | [`0xe9086b63D3580D2178332A35036C160c2395C107`](https://elysium.kinetiq.xyz/explorer/address/0xe9086b63D3580D2178332A35036C160c2395C107) | | no owner, admin, pause or upgrade; pays in HYPE, KNTQ or $OMBR. Source verified on the explorer |
+| `BuyBurnVault` | [`0x4D3c0b5F8E7DBbf8B6036e3826684fdd17B8ee60`](https://elysium.kinetiq.xyz/explorer/address/0x4D3c0b5F8E7DBbf8B6036e3826684fdd17B8ee60) | | owner: a team wallet (`0x3f09…4beF`) for now, moving to a Safe; keeper: the relayer (`0xdA38…8bD1`); holder discount from 1,000,000 OMBR. Source verified |
+| `MontraBurnAdapter` | [`0x36651Cdf4319e18dCd8ddef08BE6Ccf46acEAE66`](https://elysium.kinetiq.xyz/explorer/address/0x36651Cdf4319e18dCd8ddef08BE6Ccf46acEAE66) | | queued on the vault on 2026-12-03, live 2 days later via `applyAdapter()`. Source verified |
+| `FeeTimelock` | _not deployed_ | | OpenZeppelin TimelockController, if the vault is handed to it |
 | Platform token, **$OMBR** | [`0x6e50368e79439d13dEcc03206736FEB89f4436C9`](https://montramarkets.xyz/token/0x6e50368e79439d13decc03206736feb89f4436c9) | | Ombriq (OMBR), 18 decimals, about 1 billion supply. A Montra launch paired with HYPE |
 
 Compiler: solc 0.8.24, optimizer on, 10,000 runs, EVM `cancun`.

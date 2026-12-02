@@ -194,8 +194,8 @@ def desk_stats() -> dict:
 def who_controls_what() -> dict:
     """Who controls Ombriq's contracts right now, read live from Elysium.
 
-    The settlement escrow has no owner or admin. The fee vault's owner and keeper (a Safe multisig,
-    behind a timelock once handed over), the Safe's signers and threshold, the burn route, what the
+    The settlement escrow has no owner or admin. The fee vault's owner and keeper (a team wallet for
+    now, moving to a Safe multisig), the Safe's signers and threshold, the burn route, what the
     vault holds and every queued change.
 
     Returns:

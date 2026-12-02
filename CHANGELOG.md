@@ -2,6 +2,14 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-03: the desk settles on Elysium mainnet
+
+- Deployed and source-verified on the Elysium explorer: `OtcEscrow` [`0xe908…C107`](https://elysium.kinetiq.xyz/explorer/address/0xe9086b63D3580D2178332A35036C160c2395C107), `BuyBurnVault` [`0x4D3c…ee60`](https://elysium.kinetiq.xyz/explorer/address/0x4D3c0b5F8E7DBbf8B6036e3826684fdd17B8ee60) and `MontraBurnAdapter` [`0x3665…AE66`](https://elysium.kinetiq.xyz/explorer/address/0x36651Cdf4319e18dCd8ddef08BE6Ccf46acEAE66). Their bytecode matches this repository.
+- Deals now settle. Fees are 2% in HYPE or KNTQ, and 1.5% in $OMBR, burned at settlement. Holding at least 1,000,000 OMBR takes 0.5% off.
+- The buy-and-burn route is queued and can be switched on after its public 2-day wait.
+- The vault owner is a team wallet for now and will move to a Safe multisig. The site and docs now say exactly that.
+- The Security page gives the vault owner its two buttons: accept ownership, and apply the queued burn route. The desk RPC carries fee vault calls, and the vault itself refuses anyone else.
+
 ## 2026-12-03: $OMBR is live
 
 - **$OMBR** launched on Montra: [`0x6e50368e79439d13dEcc03206736FEB89f4436C9`](https://montramarkets.xyz/token/0x6e50368e79439d13decc03206736feb89f4436c9). Its contract address is on the front page with a copy button, so you can check it before you trade.

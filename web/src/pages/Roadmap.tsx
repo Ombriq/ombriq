@@ -40,7 +40,7 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
       { t: "Veil swap", d: "Swap any Montra launch from a one-time wallet made in your browser: the trade and the tokens stay off your main wallet.", s: "live", size: "M", g: "Trust and transparency" },
       { t: "Elysium RPC and Bridge", d: "The desk's RPC posts your signed transactions into Elysium's inbox on HyperEVM; the Bridge brings HYPE over in one signature.", s: "live", size: "M", g: "Trust and transparency" },
       { t: "Stats and burn tracker", d: "Settled volume, deals, fees and the $OMBR buy-and-burn, checked against the contracts.", s: "live", size: "S", doc: "stats", g: "Trust and transparency" },
-      { t: "Fee vault on a multisig", d: "The vault's owner and keeper are a 2-of-3 Safe: every change and every burn needs two signers.", s: "live", size: "S", doc: "multisig", g: "Trust and transparency" },
+      { t: "Fee vault on a multisig", d: "The vault's owner moves from a team wallet to a Safe, so every change needs several signers.", s: "next", size: "S", doc: "multisig", g: "Trust and transparency" },
       { t: "Platform token on Montra", d: "The platform token launches on Montra, in its own Uniswap v4 pool, and is plugged into the fee vault.", s: "next", size: "L", doc: "token", g: "$OMBR and growth" },
       { t: "Buy-and-burn + holder discount", d: "Deal fees go to a vault that can only buy and burn $OMBR (half goes to the referrer when there is one); holders pay 0.5% less.", s: "live", size: "L", doc: "token", g: "$OMBR and growth" },
       { t: "Referral program", d: "Share a link, earn half the protocol fee on deals you bring, paid by the escrow at settlement.", s: "live", size: "S", doc: "referrals", g: "$OMBR and growth" },

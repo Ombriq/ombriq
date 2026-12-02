@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { PLATFORM_TOKEN } from "../lib/brand.tsx";
 import { formatUnits } from "viem";
 import { api, type ControlReport } from "../lib/api.ts";
-import { explorerAddr } from "../lib/chain.ts";
-import { Copy, short, useNow } from "../lib/ui.tsx";
+import { useAccount } from "wagmi";
+import { explorerAddr, vaultOwnerAction } from "../lib/chain.ts";
+import { Copy, Err, short, useAction, useNow } from "../lib/ui.tsx";
 
 const ADAPTER_NAMES: Record<string, string> = {};
 const KEEPER_NAMES: Record<string, string> = {};
@@ -34,6 +35,37 @@ const num = (v: string, dec: number, max = 4) => Number(formatUnits(BigInt(v), d
  * Who controls what, right now: read from the chain by the server every 30 seconds (GET /api/control).
  * Every row links to the contract so anyone can check it themselves.
  */
+/**
+ * The vault owner's two buttons, shown only to the wallet they concern: the owner-to-be accepts the handover, and the
+ * owner applies a queued burn route once its 2-day wait is over. Anyone else never sees them; the vault refuses them anyway.
+ */
+function OwnerActions({ vault: v, now, onDone }: { vault: ControlReport["vault"]; now: number; onDone: () => void }) {
+  const { address } = useAccount();
+  const me = address?.toLowerCase();
+  const act = useAction(async (a: "acceptOwnership" | "applyAdapter") => {
+    await vaultOwnerAction(v.address, a);
+    onDone();
+  });
+  const canAccept = !!me && v.pendingOwner?.toLowerCase() === me;
+  const canApply = !!me && v.owner.toLowerCase() === me && !!v.route.pending && v.route.pendingEta > 0 && now >= v.route.pendingEta;
+  if (!canAccept && !canApply) return null;
+  return (
+    <div className="ctl-owner">
+      {canAccept && (
+        <button type="button" className="btn primary sm" disabled={act.busy} onClick={() => act.run("acceptOwnership")}>
+          {act.busy ? "Waiting for Elysium…" : "Accept ownership of the vault"}
+        </button>
+      )}
+      {canApply && (
+        <button type="button" className="btn primary sm" disabled={act.busy} onClick={() => act.run("applyAdapter")}>
+          {act.busy ? "Waiting for Elysium…" : "Apply the queued burn route"}
+        </button>
+      )}
+      <Err msg={act.error} />
+    </div>
+  );
+}
+
 export function ControlPanel() {
   const [r, setR] = useState<ControlReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -71,7 +103,9 @@ export function ControlPanel() {
       ? `A timelock: every change waits ${Math.round(r.timelock.minDelay / 86400)} days in public, then anyone can execute it.`
       : v.ownerKind === "safe" && r.safe
         ? `The team Safe: ${r.safe.threshold} of ${r.safe.signers.length} signatures for every change.`
-        : `A ${v.ownerKind}.`;
+        : v.ownerKind === "account"
+          ? "A single team wallet for now. It moves to a Safe multisig, so changes will need several signers."
+          : `A ${v.ownerKind}.`;
   const route = v.route;
 
   return (
@@ -99,6 +133,7 @@ export function ControlPanel() {
           <b>{ownerText}</b>
           <p>The owner can only change the burn route (behind the vault's own 2-day wait), the keeper and the owner. It can't move fees anywhere else.</p>
           <Addr a={v.owner} />
+          <OwnerActions vault={v} now={now} onDone={() => api.control().then(setR, () => {})} />
           {v.pendingOwner && (
             <p className="warn-text small">
               Ownership handover pending to <Addr a={v.pendingOwner} />
@@ -108,8 +143,12 @@ export function ControlPanel() {
 
         <div className="ctl-card">
           <span className="ctl-k mono">KEEPER (RUNS BURNS)</span>
-          <b>{v.keeperKind === "safe" && r.safe ? `The team Safe, ${r.safe.threshold} of ${r.safe.signers.length}` : (KEEPER_NAMES[v.keeper.toLowerCase()] ?? `A ${v.keeperKind}`)}</b>
-          <p>Burns need the Safe's signatures, and every burn must send at least its minimum to the burn address or it reverts.</p>
+          <b>{v.keeperKind === "safe" && r.safe ? `The team Safe, ${r.safe.threshold} of ${r.safe.signers.length}` : (KEEPER_NAMES[v.keeper.toLowerCase()] ?? (v.keeperKind === "account" ? "The desk's relayer key" : `A ${v.keeperKind}`))}</b>
+          <p>
+            {v.keeperKind === "safe"
+              ? "Burns need the Safe's signatures, and every burn must send at least its minimum to the burn address or it reverts."
+              : "The desk's server runs the burns with this key. Every burn must send at least its minimum to the burn address or it reverts, so the key can't take the fees anywhere else."}
+          </p>
           <Addr a={v.keeper} />
         </div>
 

@@ -845,3 +845,11 @@ body.rm .rm-foot-social {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* the vault owner's buttons on the Security page, shown only to that wallet */
+body.rm .ctl-owner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0 4px;
+}

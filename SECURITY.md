@@ -26,7 +26,7 @@ Enforced by the contracts unless marked *(app)*. "Anyone" means any address, inc
 | Change the swap route (adapter) used for buy-and-burn | — | — | — | yes, **after a public 2-day delay** | no |
 | Change the keeper / hand over ownership | — | — | — | yes (ownership in two steps) | no |
 
-The vault owner is the team's Safe multisig, optionally behind `FeeTimelock` (OpenZeppelin TimelockController), so every owner action also waits in public. Its powers only touch fees that are already in the vault, never user deposits in the escrow. The live owner, keeper, signers and queue are on the site's Security page, read from the chain.
+For now the vault owner is a team wallet. It moves to a Safe multisig, optionally behind `FeeTimelock` (OpenZeppelin TimelockController), so every owner action also needs several signers and waits in public. Its powers only touch fees that are already in the vault, never user deposits in the escrow. The live owner, keeper, signers and queue are on the site's Security page, read from the chain.
 
 ## Is "no admin key" really true? The one dependency
 
@@ -132,7 +132,7 @@ What it doesn't cover: a server that serves altered JavaScript can skip any chec
 
 ## Operator checklist
 
-- [x] Vault owner = Safe multisig (optionally behind `FeeTimelock`)
+- [ ] Vault owner = Safe multisig (optionally behind `FeeTimelock`). For now it's a team wallet.
 - [x] Flat fees, no price feed
 - [x] RPC scope limited to the desk's own transactions
 - [ ] Token allowlist in the UI (plain ERC-20s only)

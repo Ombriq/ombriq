@@ -259,6 +259,15 @@ export async function refund(escrow: Address, t: Terms) {
   return waitLanded(c, hash);
 }
 
+/** The fee vault's owner actions, sent from the connected wallet (the vault refuses anyone but its owner-to-be or owner). */
+const VaultOwnerAbi = parseAbi(["function acceptOwnership()", "function applyAdapter()"]);
+export async function vaultOwnerAction(vault: Address, action: "acceptOwnership" | "applyAdapter") {
+  const { wallet } = await connectWallet();
+  const c = await publicClient();
+  const hash = await wallet.writeContract({ address: vault, abi: VaultOwnerAbi, functionName: action, args: [] } as never);
+  return waitLanded(c, hash);
+}
+
 /** Main wallet sends the tokens to the one-time ghost wallet. */
 export async function fundGhost(token: Address, ghost: Address, amount: bigint) {
   const { wallet } = await connectWallet();

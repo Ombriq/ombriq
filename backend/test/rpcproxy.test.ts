@@ -29,6 +29,14 @@ describe("what the desk RPC carries", () => {
     assert.match(scopeOf({ to: TOKEN, data: encodeFunctionData({ abi: erc20, functionName: "transferFrom", args: [TOKEN, TOKEN, 1n] }) }, ESCROW)!, /only carries/);
   });
 
+  it("carries calls to the desk's fee vault (its owner accepting ownership, applying a burn route), and no other contract's", () => {
+    const VAULT = "0x00000000000000000000000000000000000000cc" as Address;
+    const accept = "0x79ba5097" as const; // acceptOwnership()
+    assert.equal(scopeOf({ to: VAULT, data: accept }, ESCROW, ROUTER, VAULT), null);
+    assert.match(scopeOf({ to: VAULT, data: accept }, ESCROW, ROUTER, null)!, /only carries/);
+    assert.match(scopeOf({ to: "0x00000000000000000000000000000000000000dd", data: accept }, ESCROW, ROUTER, VAULT)!, /only carries/);
+  });
+
   it("carries escrow calls, approvals for the escrow, withdrawals and small plain transfers", () => {
     assert.equal(scopeOf({ to: ESCROW, data: "0x12345678" }, ESCROW), null);
     assert.equal(scopeOf({ to: TOKEN, data: encodeFunctionData({ abi: erc20, functionName: "approve", args: [ESCROW, 1n] }) }, ESCROW), null);

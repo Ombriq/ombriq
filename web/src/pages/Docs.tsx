@@ -124,10 +124,10 @@ const DOCS: Doc[] = [
   {
     id: "multisig",
     title: "Fee vault behind a multisig and a timelock",
-    status: "Live",
+    status: "Planned",
     half: "both",
     page: { to: "/security#control", label: "See who controls it" },
-    what: "The fee vault's owner is a Safe multisig, or the FeeTimelock that the Safe proposes to. The escrow itself has no owner at all.",
+    what: "The fee vault's owner is a team wallet for now. It moves to a Safe multisig, or the FeeTimelock that the Safe proposes to. The escrow itself has no owner at all.",
     how: [
       "The vault's owner can only set the keeper and, behind the vault's own 2-day delay, change the burn route. It can never withdraw fees or touch the escrow.",
       "With the FeeTimelock in front, every owner action also waits in public before anyone can execute it.",
@@ -456,8 +456,8 @@ const PERMISSIONS: [string, string][] = [
   ["Withdraw fees from the vault", `Nobody. The keeper can only spend them on a buy that burns $${PLATFORM_TOKEN.symbol}`],
   ["Run a burn", "The vault's keeper, with a minimum it must receive; the vault checks the burn address got it (our server does it every few minutes)"],
   [`Set the $${PLATFORM_TOKEN.symbol} token in the vault`, "The vault owner, once, then never again"],
-  ["Change the swap route used for buy-and-burn", "The vault owner (the multisig, or the timelock in front of it), then the vault's own 2-day delay in public"],
-  ["Change the keeper, hand over the vault", "The vault owner (the multisig, or the timelock in front of it)"],
+  ["Change the swap route used for buy-and-burn", "The vault owner (a team wallet for now, then a multisig), then the vault's own 2-day delay in public"],
+  ["Change the keeper, hand over the vault", "The vault owner (a team wallet for now, then a multisig)"],
 ];
 
 const WORST: [string, string][] = [
@@ -1127,7 +1127,7 @@ node scripts/verify-deployment.mjs`}</Code>
 cast storage ${cfg?.escrow ?? "<escrow>"} 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103 --rpc-url https://rpc.elysium.kinetiq.xyz
 # both return 0x0000…0000: no implementation to swap, no proxy admin`}</Code>
             <p className="dx-note">
-              The only account with any power in the desk is the owner of the fee vault, a multisig. The vault holds fees, never
+              The only account with any power in the desk is the owner of the fee vault (a team wallet for now, then a multisig). The vault holds fees, never
               deposits, and can't block anything in the escrow. See <a href="#permissions" onClick={go("permissions")}>Who can do what</a>.
             </p>
           </Sect>
@@ -1153,7 +1153,7 @@ cast storage ${cfg?.escrow ?? "<escrow>"} 0xb53127684a568b3173ae13b9f8a6016e243e
               </tbody>
             </table>
             <p className="dx-note">
-              "Nobody" includes us. The vault owner is a multisig (with a timelock in front of it), and its powers
+              "Nobody" includes us. The vault owner (a team wallet for now, then a multisig) has powers that
               only touch fees already in the vault, never your deposits.
             </p>
             <h3 className="dx-h3">Who controls the fee vault</h3>
@@ -1171,7 +1171,7 @@ cast storage ${cfg?.escrow ?? "<escrow>"} 0xb53127684a568b3173ae13b9f8a6016e243e
             )}
             <h3 className="dx-h3">The escrow's one dependency</h3>
             <p className="dx-p">
-              The escrow has no admin key, but it does talk to one other contract: the fee vault, owned by the team's multisig. It asks the
+              The escrow has no admin key, but it does talk to one other contract: the fee vault, owned by the team. It asks the
               vault whether the 0.5% holder discount applies (a read capped at 30,000 gas; if it fails, the normal fee applies) and sends
               it the fee (if a HYPE transfer failed, the fee is credited instead and settlement continues). That's all. The vault can't
               block a deposit, a settlement or a refund, and can't touch user funds.

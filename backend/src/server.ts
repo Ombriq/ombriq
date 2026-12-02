@@ -176,6 +176,7 @@ const rpc = createRpcProxy({
   escrowUsable: () => !cfg.escrow || escrowCheck?.ok === true,
   post,
   router: () => montra?.current().router ?? null,
+  feeVault: cfg.feeVault,
 });
 
 /**

@@ -8,6 +8,7 @@
  *
  * It only carries what the desk's own pages send, so the server's HyperEVM gas can't be spent on anything else:
  *  - any call to the escrow (deposits, refunds, withdraw);
+ *  - any call to the fee vault (its owner and keeper actions; the vault itself refuses everyone else);
  *  - `swapExactIn` on Montra's LaunchRouter (ghost swaps), with HYPE as value when that is the input;
  *  - `approve(escrow or router, amount)` on any token;
  *  - `transfer(to, amount)` on any token, with no value (funding a one-time wallet, moving tokens out of it);
@@ -81,6 +82,8 @@ export interface RpcProxyDeps {
   escrowUsable?: () => boolean;
   /** Montra's LaunchRouter (read from Montra's registry), for ghost swaps; null until known */
   router?: () => Address | null;
+  /** the desk's fee vault, so its owner can accept ownership, apply a queued burn route or hand it to a Safe */
+  feeVault?: Address | null;
   /** null: sends are refused (no relayer key) */
   post: PostSigned | null;
   nowMs?: () => number;
@@ -91,12 +94,14 @@ export function scopeOf(
   tx: { to?: Address | null; data?: Hex; gas?: bigint; value?: bigint },
   escrow: Address | null,
   router: Address | null = null,
+  feeVault: Address | null = null,
 ): string | null {
   if (!tx.to) return "contract creation is not carried";
   const to = getAddress(tx.to);
   const data = tx.data && tx.data !== "0x" ? tx.data : null;
   const value = tx.value ?? 0n;
   if (escrow && to === getAddress(escrow)) return null;
+  if (feeVault && to === getAddress(feeVault)) return null;
   if (!data) return (tx.gas ?? 0n) <= MAX_PLAIN_GAS ? null : "a plain transfer may use at most 100,000 gas";
   if (to === getAddress(ELYSIUM_ADDRESSES.arbSys)) {
     try {
@@ -122,7 +127,7 @@ export function scopeOf(
   } catch {
     /* not a token call */
   }
-  return "this RPC only carries the desk's own transactions (escrow calls, ghost swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
+  return "this RPC only carries the desk's own transactions (escrow and fee vault calls, swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
 }
 
 export function createRpcProxy(d: RpcProxyDeps) {
@@ -158,7 +163,7 @@ export function createRpcProxy(d: RpcProxyDeps) {
     const escrowOk = !d.escrowUsable || d.escrowUsable();
     if (!escrowOk && d.escrow && tx.to && tx.to.toLowerCase() === d.escrow.toLowerCase())
       throw new RpcError(-32601, "the desk's escrow hasn't passed its code check, so nothing is carried to it right now", { reason: "escrow" });
-    const scope = scopeOf({ to: tx.to, data: tx.data, gas: tx.gas, value: tx.value }, escrowOk ? d.escrow : null, d.router?.() ?? null);
+    const scope = scopeOf({ to: tx.to, data: tx.data, gas: tx.gas, value: tx.value }, escrowOk ? d.escrow : null, d.router?.() ?? null, d.feeVault ?? null);
     if (scope) throw new RpcError(-32601, scope, { reason: "scope" });
 
     const busy = inFlight.get(from.toLowerCase());
