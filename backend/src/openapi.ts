@@ -124,13 +124,13 @@ export const openapi = {
     },
     "/rfqs/{id}/quotes": {
       get: {
-        summary: "Sealed offers on your bid (still encrypted)",
+        summary: "Encrypted quotes on your bid (still encrypted)",
         security: bearer,
         parameters: [idParam],
         responses: { 200: ok("Offers", { type: "array", items: { $ref: "#/components/schemas/SealedQuote" } }), 401: err("Wrong token") },
       },
       post: {
-        summary: "Send a sealed offer",
+        summary: "Send an encrypted quote",
         parameters: [idParam],
         requestBody: body({ $ref: "#/components/schemas/SealedQuote" }),
         responses: {
@@ -176,7 +176,7 @@ export const openapi = {
     },
     "/relay/deposit": {
       post: {
-        summary: "Ghost mode: relay a seller deposit signed by a one-time wallet",
+        summary: "Veil delivery: relay a seller deposit signed by a one-time wallet",
         description:
           "The seller signs EIP-712 Deposit(bytes32 dealId, address relayer) for domain {name: 'Ombriq', version: '1', chainId, verifyingContract: escrow}, plus an optional EIP-2612 permit. Only relayed once the buyer has funded the deal.",
         requestBody: body({
@@ -220,7 +220,7 @@ export const openapi = {
     },
     "/activity": {
       get: {
-        summary: "Live desk activity (a block posted, a sealed answer sent, a deal accepted, a deal settled), public facts only: side, token, size, settlement tx. Never prices or addresses. Without `after`, returns only the current cursor",
+        summary: "Live desk activity (a block posted, an encrypted quote sent, a deal accepted, a deal settled), public facts only: side, token, size, settlement tx. Never prices or addresses. Without `after`, returns only the current cursor",
         parameters: [{ name: "after", in: "query", required: false, schema: { type: "integer", minimum: 0 }, description: "The cursor from the previous call" }],
         responses: { 200: ok("{ cursor, events }", { type: "object" }) },
       },
@@ -244,7 +244,7 @@ export const openapi = {
     },
     "/rfqs/{id}/card.png": {
       get: {
-        summary: "Share card for an open block (1200x630 PNG): side, size, token, pay token, number of sealed answers, time left. Never a price",
+        summary: "Share card for an open block (1200x630 PNG): side, size, token, pay token, number of encrypted quotes, time left. Never a price",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         responses: { 200: { description: "PNG image", content: { "image/png": { schema: { type: "string", format: "binary" } } } }, 404: err("No such block") },
       },
@@ -307,7 +307,7 @@ export const openapi = {
     },
     "/explore": {
       get: {
-        summary: "Montra's launches for the Explore board, by tab, with the sealed blocks open on this desk for each: price, market cap, 24h and 1h volume, change, holders, traders, fee, graduation progress",
+        summary: "Montra's launches for the Explore board, by tab, with the live requests open on this desk for each: price, market cap, 24h and 1h volume, change, holders, traders, fee, graduation progress",
         parameters: [
           { name: "tab", in: "query", required: false, schema: { type: "string", enum: ["trending", "new", "graduating", "graduated"], default: "trending" } },
           { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 1 } },

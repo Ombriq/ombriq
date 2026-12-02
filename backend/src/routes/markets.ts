@@ -75,7 +75,7 @@ export function marketRoutes(app: Hono, x: Ctx) {
 
   /**
    * The Explore board: Montra's launches by tab (trending | new | graduating | graduated), page 1..50, each with the
-   * sealed blocks open on this desk for it.
+   * live requests open on this desk for it.
    */
   const explore = x.deps.explore ?? createExplore();
 

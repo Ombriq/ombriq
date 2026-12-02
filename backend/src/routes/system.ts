@@ -1,4 +1,4 @@
-/** Health and network facts, bridge withdrawals, the wallets' Elysium RPC, the ghost-mode relayer, OpenAPI and the SDK file. */
+/** Health and network facts, bridge withdrawals, the wallets' Elysium RPC, the veil-delivery relayer, OpenAPI and the SDK file. */
 import type { Context, Hono } from "hono";
 import { readFileSync } from "node:fs";
 import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
@@ -43,7 +43,7 @@ export function systemRoutes(app: Hono, x: Ctx) {
       ],
       relayer: relayer.info(),
       /**
-       * Every chain this desk trades on (Elysium first): its escrow, pay tokens and fees, ghost-mode relayer and
+       * Every chain this desk trades on (Elysium first): its escrow, pay tokens and fees, veil-delivery relayer and
        * explorer. A posting carries its chainId; its deals settle on that chain's escrow.
        */
       desks: desks.map((d) => ({
@@ -93,7 +93,7 @@ export function systemRoutes(app: Hono, x: Ctx) {
     return c.json((await deps.rpc(body)) as object);
   });
 
-  // ─────────────────────────── ghost-mode relayer ───────────────────────────
+  // ─────────────────────────── veil-delivery relayer ───────────────────────────
 
   app.get("/relay", (c) => c.json(relayer.info()));
   /** a desk's chain's relayer (?chainId=) */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createLogos, fetchLogo, logoUrl, privateIp, sniff, type Get } from "../src/logos.ts";
+import { Resvg } from "@resvg/resvg-js";
+import { createLogos, fetchLogo, logoUrl, privateIp, shrink, sniff, type Get } from "../src/logos.ts";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
@@ -33,10 +34,28 @@ describe("token logos", () => {
     assert.deepEqual(hops, ["https://img.example/a", "https://img.example/b"]);
     await assert.rejects(fetchLogo("https://img.example/a", async () => answer(302, PNG, "http://img.example/b")), /not https/);
     await assert.rejects(fetchLogo("https://img.example/x", async () => answer(200, SVG)), /not a raster image/);
-    await assert.rejects(fetchLogo("https://img.example/x", async () => answer(200, PNG, null, 5_000_000)), /too large/);
+    await assert.rejects(fetchLogo("https://img.example/x", async () => answer(200, PNG, null, 9_000_000)), /too large/);
     await assert.rejects(fetchLogo("https://img.example/x", async () => answer(302, PNG, "/x")), /too many redirects/);
     await assert.rejects(fetchLogo("https://169.254.169.254/latest", async () => answer(200)), /host not public/);
     await assert.rejects(fetchLogo("https://img.example/a", async () => answer(302, PNG, "https://[::1]/x")), /host not public/);
+  });
+
+  it("redraws a large logo as a small PNG and leaves small ones alone", () => {
+    // a 1000 px grid of randomly coloured squares (it barely compresses): far too big for a 34 px avatar
+    let rects = "", seed = 1;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let y = 0; y < 1000; y += 10) for (let x = 0; x < 1000; x += 10) rects += `<rect x="${x}" y="${y}" width="10" height="10" fill="rgb(${(rnd() * 255) | 0},${(rnd() * 255) | 0},${(rnd() * 255) | 0})"/>`;
+    const big = new Uint8Array(new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">${rects}</svg>`).render().asPng());
+    assert.ok(big.length > 48_000, `test image is ${big.length} bytes`);
+    const out = shrink({ type: "image/png", body: big })!;
+    assert.equal(out.type, "image/png");
+    assert.equal(sniff(out.body), "image/png");
+    // the PNG header's width and height: redrawn at 128 px, and smaller than what came in
+    const view = new DataView(out.body.buffer, out.body.byteOffset);
+    assert.deepEqual([view.getUint32(16), view.getUint32(20)], [128, 128]);
+    assert.ok(out.body.length < big.length);
+    const small = { type: "image/png", body: PNG };
+    assert.equal(shrink(small), small);
   });
 
   it("fetches each logo once and serves it from cache", async () => {

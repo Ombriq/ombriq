@@ -257,7 +257,7 @@ export function DealPanel({
           </button>
           {ghost && (
             <p className="muted">
-              A ghost-mode refund returns tokens to the one-time wallet. To move them out you'll need a little HYPE there.
+              A veil-delivery refund returns tokens to the one-time wallet. To move them out you'll need a little HYPE there.
             </p>
           )}
         </>

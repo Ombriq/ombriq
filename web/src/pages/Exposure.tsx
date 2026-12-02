@@ -2,7 +2,7 @@ import { getAddress, type Address, type Hex } from "viem";
 import { Pill, short } from "../lib/ui.tsx";
 
 /**
- * Exposure check for a ghost-mode deal: which public on-chain hops connect the one-time
+ * Exposure check for a veil-delivery deal: which public on-chain hops connect the one-time
  * wallet back to the seller. Built from what this browser saw (who funded the one-time
  * wallet) and the deal terms (where the payment goes), so it needs no indexer.
  */

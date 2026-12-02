@@ -1,7 +1,7 @@
 /**
  * Autopilot: an agent that trades on the desk by rules, 24/7, with the owner's own key.
  *
- * Each tick it reads the open postings, answers the ones that match a rule with a sealed, signed
+ * Each tick it reads the open postings, answers the ones that match a rule with an encrypted, signed
  * price (a seller offer on someone's buy bid, or a buyer bid on someone's sell listing), and
  * deposits its side once its answer is accepted. It never posts, never accepts on anyone's
  * behalf, and never deposits before the deal says so (as seller it waits for the payment first).

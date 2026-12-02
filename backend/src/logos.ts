@@ -9,7 +9,8 @@
  *  - only hosts that resolve to public addresses (no loopback, private, link-local or metadata ranges), checked
  *    at connect time so a host can't pass the check and then rebind;
  *  - at most 3 redirects, each one checked again;
- *  - at most 2 MB;
+ *  - at most 8 MB fetched; anything over 48 KB is redrawn as a 128 px PNG before it's cached or served, so a
+ *    creator's 3 MB upload costs visitors a few KB and the cache stays small;
  *  - only raster images recognised by their first bytes (PNG, JPEG, GIF, WebP, AVIF). SVG is refused, since it
  *    can carry script.
  * Served with nosniff and a CSP that allows nothing, so even a mislabelled file can't run on our origin.
@@ -17,9 +18,13 @@
 import dns from "node:dns";
 import https from "node:https";
 import { isIP } from "node:net";
+import { Resvg } from "@resvg/resvg-js";
 import { getAddress, type Address } from "viem";
 
-const MAX_BYTES = 2_000_000;
+const MAX_BYTES = 8_000_000;
+/** logos up to this size are served as they are; larger ones are redrawn at SIZE px */
+const SMALL = 48_000;
+const SIZE = 128;
 const sources = new Map<string, string>();
 
 /** Record where a token's logo lives and return the URL browsers should use; null when there's no usable image. */
@@ -125,6 +130,20 @@ export async function fetchLogo(url: string, get: Get = defaultGet): Promise<{ t
   throw new Error("too many redirects");
 }
 
+/** A large logo redrawn as a SIZE px PNG (covering the square, like an avatar); small ones pass through. */
+export function shrink(img: { type: string; body: Uint8Array }): { type: string; body: Uint8Array } | null {
+  if (img.body.length <= SMALL) return img;
+  try {
+    const href = `data:${img.type};base64,${Buffer.from(img.body).toString("base64")}`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${SIZE}" height="${SIZE}"><image width="${SIZE}" height="${SIZE}" preserveAspectRatio="xMidYMid slice" xlink:href="${href}"/></svg>`;
+    const png = new Resvg(svg, { fitTo: { mode: "width", value: SIZE } }).render().asPng();
+    return { type: "image/png", body: new Uint8Array(png) };
+  } catch {
+    // a format the renderer can't draw (AVIF): serve it as it is if it isn't huge
+    return img.body.length <= 2_000_000 ? img : null;
+  }
+}
+
 /** Cached logos: a day for hits, ten minutes for failures; concurrent misses share one fetch. */
 export function createLogos(fetcher = fetchLogo, nowMs = () => Date.now()) {
   const cache = new Map<string, { at: number; p: Promise<{ type: string; body: Uint8Array } | null> }>();
@@ -138,7 +157,7 @@ export function createLogos(fetcher = fetchLogo, nowMs = () => Date.now()) {
       if (nowMs() - hit.at < ttl) return hit.p;
     }
     if (cache.size > 2000) cache.clear();
-    const p = fetcher(src).catch(() => null);
+    const p = fetcher(src).then(shrink).catch(() => null);
     const entry = { at: nowMs(), p };
     cache.set(key, entry);
     p.then((v) => {

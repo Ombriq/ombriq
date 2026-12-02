@@ -1,6 +1,6 @@
 /**
  * The Explore board: every token launched on Montra, by tab (trending, new, about to graduate, graduated), from
- * Montra's public API, normalised and cached, with what only this desk knows added: how many sealed blocks are open
+ * Montra's public API, normalised and cached, with what only this desk knows added: how many live requests are open
  * on each token. Reference data only.
  */
 import { getAddress, type Address } from "viem";

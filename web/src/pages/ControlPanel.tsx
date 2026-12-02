@@ -40,15 +40,27 @@ export function ControlPanel() {
   const now = useNow();
   useEffect(() => {
     let alive = true;
-    const load = () => api.control().then((x) => alive && (setR(x), setErr(null)), (e) => alive && setErr(e.message));
+    let t: ReturnType<typeof setInterval> | undefined;
+    const load = () =>
+      api.control().then(
+        (x) => alive && (setR(x), setErr(null)),
+        (e: Error) => {
+          if (!alive) return;
+          setErr(e.message);
+          // the server has no contracts to read yet: asking again won't change that
+          if (/not configured/i.test(e.message)) clearInterval(t);
+        },
+      );
     load();
-    const t = setInterval(load, 30_000);
+    t = setInterval(load, 30_000);
     return () => {
       alive = false;
       clearInterval(t);
     };
   }, []);
 
+  if (err && !r && /not configured/i.test(err))
+    return <p className="muted">The contracts aren't deployed on Elysium yet, so there are no deposits or fees to show. This panel reads them live from the chain once they are.</p>;
   if (err && !r) return <p className="muted">Couldn't read the chain just now ({err}). The addresses below still work on the explorer.</p>;
   if (!r) return <p className="muted">Reading the contracts…</p>;
 

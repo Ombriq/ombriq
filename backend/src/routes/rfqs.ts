@@ -1,4 +1,4 @@
-/** Postings (bids and sell listings), their sealed answers, accepting one, the deals, and settlement reports. */
+/** Postings (bids and sell listings), their encrypted quotes, accepting one, the deals, and settlement reports. */
 import type { Hono } from "hono";
 import { getAddress, isAddress, type Hex } from "viem";
 import { z } from "zod";
@@ -164,7 +164,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     return c.json({ quoteId: id, quoteToken }, 201);
   });
 
-  /** The poster reads the sealed answers (still encrypted; decrypted client-side). */
+  /** The poster reads the encrypted quotes (still encrypted; decrypted client-side). */
   app.get("/rfqs/:id/quotes", (c) => {
     const r = rfq(c.req.param("id"));
     if (!r) return c.json({ error: "not found" }, 404);
@@ -249,7 +249,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     return c.json({ dealId: id, terms: termsToJson(terms), escrow: desk.escrow, chainId: desk.chainId, quoteId: q.id, complete });
   });
 
-  /** The poster re-reads the accepted deal (e.g. after reopening their private link). */
+  /** The poster re-reads the accepted deal (e.g. after reopening their key link). */
   app.get("/rfqs/:id/deal", (c) => {
     const r = rfq(c.req.param("id"));
     if (!r) return c.json({ error: "not found" }, 404);

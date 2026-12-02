@@ -35,10 +35,18 @@ const CSP = [
   "object-src 'none'",
 ].join("; ");
 
+/** Every path the web app has a page for. Keep in step with route() in web/src/App.tsx. */
+const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/bridge", "/stocks", "/swap"]);
+const PAGE_ROUTES = [/^\/bid\/[\w-]+$/, /^\/rfq\/[\w-]+$/, /^\/offer\/[\w-]+$/, /^\/receipt\/0x[0-9a-fA-F]{64}$/];
+export const appPath = (path: string) => {
+  const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  return PAGES.has(p) || PAGE_ROUTES.some((r) => r.test(p));
+};
 
 /**
  * One public origin: the API under /api, the built web app everywhere else.
- * Unknown paths fall back to index.html so client-side routes (/bid/…, /rfq/…) work on reload.
+ * Unknown paths fall back to index.html so client-side routes (/bid/…, /rfq/…) work on reload; a path the app
+ * has no page for gets the app too (it shows "Nothing here."), but with a 404 so search engines skip it.
  */
 export function createSite(api: Hono, webDist: string | null, publicUrl = "", facts: SiteFacts = {}) {
   const site = new Hono();
@@ -58,6 +66,53 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
   site.route("/api", api);
   // an unknown API path is a 404 in JSON, never the web app's HTML
   site.all("/api/*", (c) => c.json({ error: "not found" }, 404));
+
+  // files for crawlers, written from the site's own origin
+  const originOf = (url: string) => publicUrl.replace(/\/+$/, "") || new URL(url).origin;
+  const text = (body: string, type = "text/plain; charset=utf-8") => new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=3600" } });
+  site.get("/robots.txt", (c) =>
+    // request and quote pages are someone's private deal: nothing there for a search engine
+    // (the API's own description, the SDK and health stay readable: llms.txt points agents at them)
+    text(`User-agent: *\nAllow: /\nAllow: /api/openapi.json\nAllow: /api/sdk/\nAllow: /api/health\nDisallow: /api/\nDisallow: /bid/\nDisallow: /offer/\nDisallow: /mine\n\nSitemap: ${originOf(c.req.url)}/sitemap.xml\n`),
+  );
+  site.get("/sitemap.xml", (c) => {
+    const o = originOf(c.req.url);
+    const urls = [...PAGES].filter((p) => p !== "/about" && p !== "/mine").map((p) => `  <url><loc>${o}${p === "/" ? "/" : p}</loc></url>`);
+    return text(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`, "application/xml; charset=utf-8");
+  });
+  site.get("/.well-known/security.txt", (c) => {
+    const o = originOf(c.req.url);
+    const expires = new Date(Date.now() + 365 * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+    const contact = facts.repoUrl ? `${facts.repoUrl.replace(/\/+$/, "")}/security/advisories/new` : `${o}/security`;
+    const lines = [`Contact: ${contact}`, ...(facts.xHandle ? [`Contact: https://x.com/${facts.xHandle}`] : []), `Expires: ${expires}`, `Policy: ${o}/security`, `Preferred-Languages: en, id`, `Canonical: ${o}/.well-known/security.txt`];
+    return text(lines.join("\n") + "\n");
+  });
+  site.get("/llms.txt", (c) => {
+    const o = originOf(c.req.url);
+    const n = facts.productName ?? "Ombriq";
+    return text(
+      [
+        `# ${n}`,
+        "",
+        `> The dark pool for Hyperliquid: an OTC desk on Elysium (Hyperliquid's rollup on HyperEVM, chain id 99901). Quotes are encrypted to the requester's key, and an escrow with no admin swaps both legs atomically.`,
+        "",
+        "## Pages",
+        `- [How it works](${o}/how): from request to settlement in four steps`,
+        `- [Security](${o}/security): who controls what, read live from the chain`,
+        `- [Docs](${o}/docs): fees, contracts, the privacy model and every feature`,
+        `- [Markets](${o}/markets): the tokens and tokenized stocks the desk trades`,
+        `- [Developers](${o}/developers): the MCP server, the SDK and the API`,
+        "",
+        "## For agents",
+        `- [OpenAPI](${o}/api/openapi.json): every route, described`,
+        `- [JavaScript SDK](${o}/api/sdk/ombriq.mjs)`,
+        `- [Health and network facts](${o}/api/health)`,
+        ...(facts.repoUrl ? ["", "## Source", `- [${facts.repoUrl.replace(/^https:\/\//, "")}](${facts.repoUrl})`] : []),
+        "",
+      ].join("\n"),
+      "text/markdown; charset=utf-8",
+    );
+  });
 
   const root = webDist ? resolve(webDist) : null;
   if (!root || !existsSync(join(root, "index.html"))) {
@@ -89,8 +144,8 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     if (rx) {
       const origin = publicUrl.replace(/\/+$/, "") || new URL(c.req.url).origin;
       const card = `${origin}/api/receipts/${rx[1]}/card.png`;
-      const title = "Private block settled on Ombriq";
-      const desc = "One price, no slippage, settled in one transaction on Elysium. See how it compares with a DEX market order.";
+      const title = "Settled off the book on Ombriq";
+      const desc = "One fixed price, zero slippage, both legs swapped atomically on Elysium. See how it compares with a DEX market order.";
       html = html
         .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
         .replace(/(<meta property="og:title" content=")[^"]*/, `$1${title}`)
@@ -101,13 +156,13 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
         .replace(/(<meta property="og:image" content=")[^"]*/, `$1${card}`)
         .replace(/(<meta name="twitter:image" content=")[^"]*/, `$1${card}`);
     }
-    // an open block's share link previews as its own card (size and token, never a price)
+    // a live request's share link previews as its own card (size and token, never a price)
     const bx = /^\/rfq\/([\w-]{6,64})\/?$/.exec(rel);
     if (bx) {
       const origin = publicUrl.replace(/\/+$/, "") || new URL(c.req.url).origin;
       const card = `${origin}/api/rfqs/${bx[1]}/card.png`;
-      const title = "Private OTC block on Ombriq";
-      const desc = "Answer with a sealed price. Only the poster reads it; the deal settles in one transaction through an escrow with no admin key.";
+      const title = "Live OTC request on Ombriq";
+      const desc = "Quote it with an encrypted price. Only the requester can read it, and both legs swap atomically through an escrow with no admin key.";
       html = html
         .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
         .replace(/(<meta property="og:title" content=")[^"]*/, `$1${title}`)
@@ -118,7 +173,7 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
         .replace(/(<meta property="og:image" content=")[^"]*/, `$1${card}`)
         .replace(/(<meta name="twitter:image" content=")[^"]*/, `$1${card}`);
     }
-    return c.body(html, 200, { "content-type": TYPES[".html"], "cache-control": "no-cache" });
+    return c.body(html, appPath(rel) ? 200 : 404, { "content-type": TYPES[".html"], "cache-control": "no-cache" });
   });
 
   return site;

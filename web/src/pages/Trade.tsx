@@ -19,7 +19,7 @@ import { toast } from "../lib/toast.tsx";
 
 /**
  * /trade?ca=0x…&side=buy|sell — a trading page for one token: order ticket on the left,
- * your wallet and the open sealed blocks for that token on the right. Shareable per token.
+ * your wallet and the open live requests for that token on the right. Shareable per token.
  */
 
 const WINDOW_LABEL: Record<number, string> = { 900: "15 min", 3600: "1 hour", 21600: "6 hours", 86400: "24 hours" };
@@ -200,7 +200,7 @@ export function Trade() {
     navigate(link);
   });
 
-  // open sealed blocks: for this token if one is set, else across the desk
+  // open live requests: for this token if one is set, else across the desk
   const rfqs = usePoll(api.listRfqs, 15_000, []);
   const open = (rfqs.data ?? []).filter((r) => r.status === "open" && r.expiresAt > now && (!ca || getAddress(r.token) === ca));
   const listings = open.filter((r) => sideOf(r) === "sell");

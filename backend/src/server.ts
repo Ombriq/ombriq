@@ -285,7 +285,7 @@ const site = createSite(api, process.env.WEB_DIST ?? fileURLToPath(new URL("../.
 
 if (cfg.relayerKeyProblem) console.warn(cfg.relayerKeyProblem);
 if (!cfg.escrow) console.warn("ESCROW_ADDRESS not set: accepted deals will have no escrow address, relayer disabled");
-if (!post) console.warn("RELAYER_PRIVATE_KEY not set: /api/rpc serves reads only, ghost mode and auto-burn are off");
+if (!post) console.warn("RELAYER_PRIVATE_KEY not set: /api/rpc serves reads only, veil delivery and auto-burn are off");
 
 const server = serve({ fetch: site.fetch, port: cfg.port, hostname: "0.0.0.0" }, (info) => {
   console.log(`${cfg.productName} on port ${info.port} (Elysium chain ${cfg.chainId}, sends via ${cfg.send.mode}); API at /api`);

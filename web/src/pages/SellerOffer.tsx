@@ -11,7 +11,7 @@ import { saved } from "../lib/store.ts";
 import { Err, fmtAmount, fmtLeft, navigate, Pill, short, useAction, useNow } from "../lib/ui.tsx";
 import { toast } from "../lib/toast.tsx";
 
-/** /rfq/:id — a seller answers a bid with a sealed offer. */
+/** /rfq/:id — a seller answers a bid with an encrypted quote. */
 export function SellerOffer({ id }: { id: string }) {
   const now = useNow();
   const [rfq, setRfq] = useState<Rfq | null>(null);
@@ -19,7 +19,7 @@ export function SellerOffer({ id }: { id: string }) {
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  // Ghost mode only works for tokens with EIP-2612 permits; null = not known yet
+  // Veil delivery only works for tokens with EIP-2612 permits; null = not known yet
   const [ghostOk, setGhostOk] = useState<boolean | null>(null);
 
   const [mode, setMode] = useState<"wallet" | "ghost">("wallet");
@@ -106,7 +106,7 @@ export function SellerOffer({ id }: { id: string }) {
 
   if (loadErr) return <p className="err">{loadErr}</p>;
   if (!rfq || !tok || !pay) return <p className="muted">Loading…</p>;
-  // ghost mode needs a deal paid in HYPE or KNTQ, and a token with gasless approvals
+  // veil delivery needs a deal paid in HYPE or KNTQ, and a token with gasless approvals
   const noGhost = cfg && !ghostPayable(rfq.payToken, cfg.kntq) ? NO_GHOST_PAY() : ghostOk === false ? NO_GHOST(tok.symbol) : null;
   if (sideOf(rfq) === "sell") return <BuyerAnswer rfq={rfq} tok={tok} pay={pay} />;
 

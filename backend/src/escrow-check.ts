@@ -2,7 +2,7 @@
  * Is the contract at an address really Ombriq's OtcEscrow? Its runtime bytecode, with the immutable slots
  * zeroed, must hash to the fingerprint of the published build (escrow-fingerprint.ts), so it runs exactly the
  * public source anyone can read: no owner, no admin, funds only move by the deal's terms. Then its immutables (the
- * values fixed at deploy) must be the ones expected: the EIP-712 name every ghost-mode signature commits to, the
+ * values fixed at deploy) must be the ones expected: the EIP-712 name every veil-delivery signature commits to, the
  * domain separator for this chain and address, KNTQ, the platform token and the fee vault.
  * The web app, the SDK and the server all run this before anything is deposited. Imports only viem.
  */

@@ -76,14 +76,14 @@ def list_open_blocks(token: str = "all") -> list[dict]:
     """List open OTC blocks on Ombriq (Elysium): buy bids and sell listings for crypto, tokenized stocks and any other ERC-20.
 
     Prices are sealed (encrypted to the poster), so each block shows its side, size, pay token,
-    number of sealed answers and time left, plus the public link to answer it.
+    number of encrypted quotes and time left, plus the public link to answer it.
 
     Args:
         token: Optional filter: a listed symbol such as wNVDAx, EQTSLA or KNTQ, or a 0x token address. "all" (the default) or empty for every block.
 
     Returns:
         One entry per open block: side ("buy" = someone wants to buy, "sell" = someone is selling), token,
-        size, pay token, sealed answers so far, minutes left and the link to answer it.
+        size, pay token, encrypted quotes so far, minutes left and the link to answer it.
     """
     rows = _get("/rfqs", ttl=15.0)
     syms = {m["address"].lower(): m["symbol"] for m in _markets()}
@@ -208,7 +208,7 @@ def how_to_trade() -> str:
     """How an AI agent trades on Ombriq: run the ombriq-mcp server locally so the wallet key never leaves the agent's machine.
 
     Returns:
-        Setup instructions for the trading MCP server (post sealed bids, answer blocks, review offers, accept, deposit).
+        Setup instructions for the trading MCP server (post encrypted quotes, answer blocks, review offers, accept, deposit).
     """
     return (
         "This Space is read-only and holds no keys. To trade, add the ombriq-mcp server to your MCP client "
@@ -216,7 +216,7 @@ def how_to_trade() -> str:
         f'  {{"mcpServers": {{"ombriq": {{"command": "npx", "args": ["-y", "{MCP_RELEASE}"], '
         '"env": {"OMBRIQ_PRIVATE_KEY": "0x... (optional, a dedicated wallet)"}}}}\n\n'
         "Tools: otc_market, otc_create_bid, otc_create_listing, otc_list_bids, otc_send_offer, otc_get_offers "
-        "(reviews every sealed offer against the DEX and picks the best), otc_accept_offer, otc_deposit, "
+        "(reviews every encrypted quote against the DEX and picks the best), otc_accept_offer, otc_deposit, "
         "otc_deal_status, otc_receipt, otc_stats, otc_autopilot_preview. Docs: the site's /developers page."
     )
 

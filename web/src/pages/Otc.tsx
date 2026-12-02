@@ -14,7 +14,7 @@ import { toast } from "../lib/toast.tsx";
 import { PageHead } from "../ui/PageHead.tsx";
 
 /**
- * The desk: compose a sealed block on the left, watch it take shape on the right exactly as the room will see it
+ * The desk: compose a private request on the left, watch it take shape on the right exactly as the room will see it
  * (and as you will), with the blocks already open in the room underneath.
  */
 

@@ -1,7 +1,7 @@
 /**
  * Copies of the SQLite database, taken while the server runs (`VACUUM INTO`, a consistent snapshot even while
  * requests write), into a `backups` folder next to the database. The newest `keep` copies are kept. Postings,
- * sealed answers and accepted deal terms live only in this file, so losing the volume would lose them; with
+ * encrypted quotes and accepted deal terms live only in this file, so losing the volume would lose them; with
  * off-site settings (offsite.ts) every copy also goes, encrypted, to object storage away from this server.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";

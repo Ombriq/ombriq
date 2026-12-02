@@ -137,7 +137,7 @@ export function BuyerBid({ id }: { id: string }) {
     [answers, checks],
   );
 
-  // the wallet that deposits after accepting: the buyer on a bid, the seller on a listing (unless ghost mode)
+  // the wallet that deposits after accepting: the buyer on a bid, the seller on a listing (unless veil delivery)
   const { address: walletAddr, isConnected: walletOn } = useAccount();
   const needsWallet = side === "buy" || !ghost;
   const connect = useAction(async () => {
@@ -236,7 +236,7 @@ export function BuyerBid({ id }: { id: string }) {
   if (!token || !secret) return <p className="err">This key link is incomplete. Open the full link you saved when you opened the request.</p>;
   if (err) return <p className="err">{err}</p>;
   if (!rfq || !tok || !pay) return <p className="muted">Loading…</p>;
-  // ghost mode needs a deal paid in HYPE or KNTQ, and a token with gasless approvals
+  // veil delivery needs a deal paid in HYPE or KNTQ, and a token with gasless approvals
   const sizeText = rfq.amount ? `${fmtAmount(rfq.amount, tok.decimals, 2)} ${tok.symbol}` : `~$${(rfq.sizeUsd ?? 0).toLocaleString("en-US")} of ${tok.symbol}`;
   const shareText =
     sideOf(rfq) === "sell"

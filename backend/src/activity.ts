@@ -1,9 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * Public desk activity for the site's live notifications: a block posted, a sealed answer sent, a deal
+ * Public desk activity for the site's live notifications: a block posted, an encrypted quote sent, a deal
  * accepted, a deal settled. Only what is already public (the posting's side, token and size, the
- * settlement transaction); never a price, an address or anything from a sealed answer.
+ * settlement transaction); never a price, an address or anything from an encrypted quote.
  */
 export type ActivityKind = "posted" | "answered" | "accepted" | "settled";
 

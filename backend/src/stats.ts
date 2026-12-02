@@ -1,7 +1,7 @@
 /**
  * Desk statistics and referral earnings, built from the deals this server saw accepted and the
  * escrow's own on-chain state. Only data that is already public once a deal settles is reported:
- * no prices of open postings, no sealed answers.
+ * no prices of open postings, no encrypted quotes.
  */
 import { erc20Abi, getAddress, parseAbi, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
 import type { DatabaseSync } from "node:sqlite";

@@ -7,7 +7,7 @@ export interface Config {
   port: number;
   publicUrl: string;
   dbPath: string;
-  /** product name: the escrow's EIP-712 domain name (ghost-mode signatures commit to it) and the site's name */
+  /** product name: the escrow's EIP-712 domain name (veil-delivery signatures commit to it) and the site's name */
   productName: string;
   chainId: number;
   rpcUrl: string;
@@ -35,7 +35,7 @@ export interface Config {
   feeVault: Address | null;
   timelock: Address | null;
   /**
-   * How the server's own Elysium transactions (ghost-mode deposits, burns) and the transactions it relays for
+   * How the server's own Elysium transactions (veil-delivery deposits, burns) and the transactions it relays for
    * wallets reach the chain: "inbox" signs them and posts them into Elysium's inbox on HyperEVM (paying that
    * HyperEVM gas from the relayer key), "direct" sends them to the Elysium RPC.
    */

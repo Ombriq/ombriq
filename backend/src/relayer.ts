@@ -113,7 +113,7 @@ export function createRelayer(
 
       const minFee = minFees.get(terms.payToken.toLowerCase());
       if (minFee === undefined) {
-        throw new RelayError(400, `ghost mode is only available for deals paid in ${feeSymbols.join(" or ")}`);
+        throw new RelayError(400, `veil delivery is only available for deals paid in ${feeSymbols.join(" or ")}`);
       }
       if (terms.relayerFee < minFee) throw new RelayError(400, `relayerFee below minimum ${minFee}`);
 

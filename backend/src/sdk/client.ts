@@ -1,6 +1,6 @@
 /**
  * Agent-side client for Ombriq. Runs on the agent's machine:
- *  - sealed offers are encrypted/decrypted here, so the server only sees ciphertext;
+ *  - quotes are encrypted and decrypted here, so the server only sees ciphertext;
  *  - the wallet key (optional) never leaves this process. Without one, deposit tools
  *    return unsigned transactions for a human or another signer to send.
  */
@@ -36,7 +36,7 @@ import { hyperEvmChain } from "../chain.ts";
 
 interface ServerConfig {
   chainId: number;
-  /** the escrow's EIP-712 name, which every ghost-mode signature commits to */
+  /** the escrow's EIP-712 name, which every veil-delivery signature commits to */
   productName?: string;
   /** every chain the desk trades on (Elysium first; HyperEVM for stocks), each with its escrow, pay tokens and relayer */
   desks?: DeskView[];
@@ -110,7 +110,7 @@ export interface State {
   bids: Record<string, { manageToken: string; boxSecret: string; createdAt: number; side?: "buy" | "sell"; ghostKey?: Hex }>;
   /** Answers this agent sent: seller offers on bids, or buyer bids on sell listings. */
   offers: Record<string, { quoteToken: string; rfqId: string; offer: Offer | BuyerBid; side?: "buy" | "sell"; ghostKey?: Hex; createdAt: number }>;
-  /** the one-time HyperCore account stock swaps use in ghost mode (kept so its funds are never stranded) */
+  /** the one-time HyperCore account stock swaps use in veil delivery (kept so its funds are never stranded) */
   hypercoreGhost?: Hex;
 }
 
@@ -366,12 +366,12 @@ export class OtcAgent {
   /** whether a relayer on the deal's chain takes its fee in this pay token, and the least it takes */
   private async ghostFee(chainId: number | undefined, payToken: Address): Promise<bigint> {
     const d = await this.desk(chainId);
-    if (!d.relayer?.enabled) throw new Error("Ghost mode is unavailable: the relayer is offline.");
+    if (!d.relayer?.enabled) throw new Error("Veil delivery is unavailable: the relayer is offline.");
     const t = d.payTokens.find((x) => x.address.toLowerCase() === payToken.toLowerCase());
     const min = t ? d.relayer.minFee[t.symbol.toLowerCase()] : undefined;
     if (min === undefined) {
       const ok = d.payTokens.filter((x) => d.relayer!.minFee[x.symbol.toLowerCase()] !== undefined).map((x) => x.symbol);
-      throw new Error(`Ghost mode is only available for deals paid in ${ok.join(" or ")} on ${d.name}.`);
+      throw new Error(`Veil delivery is only available for deals paid in ${ok.join(" or ")} on ${d.name}.`);
     }
     return BigInt(min);
   }
@@ -456,13 +456,13 @@ export class OtcAgent {
     return getAddress(m.base.evm.address);
   }
 
-  /** Buyer posts first: sellers answer with sealed offers. */
+  /** Buyer posts first: sellers answer with encrypted quotes. */
   /** Size by token amount, or by USD (sellers then say how many tokens they offer). */
   createBid(a: { token: string; amount?: string; sizeUsd?: number; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey }) {
     return this.post("buy", a);
   }
 
-  /** Seller posts first ("sell privately"): buyers answer with sealed bids. */
+  /** Seller posts first ("sell privately"): buyers answer with encrypted quotes. */
   createListing(a: { token: string; amount: string; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey }) {
     return this.post("sell", a);
   }
@@ -474,7 +474,7 @@ export class OtcAgent {
   }
 
   /**
-   * Decrypt the sealed answers on something this agent posted.
+   * Decrypt the encrypted quotes on something this agent posted.
    * On a buy bid: seller offers, cheapest first. On a sell listing: buyer bids, highest first.
    */
   async getOffers(bidId: string) {
@@ -550,7 +550,7 @@ export class OtcAgent {
   /**
    * Fix the deal with one answer.
    * Buy bid: this agent is the buyer. Sell listing: this agent is the seller, and may choose
-   * a payout address and ghost mode (a one-time wallet + gasless relayed deposit).
+   * a payout address and veil delivery (a one-time wallet + gasless relayed deposit).
    */
   async acceptOffer(a: {
     bidId: string;
@@ -640,7 +640,7 @@ export class OtcAgent {
 
   /**
    * Answer someone else's posting with a sealed price, encrypted to the poster.
-   * On a buy bid this is a seller offer (ghost mode available). On a sell listing it is a buyer bid.
+   * On a buy bid this is a seller offer (veil delivery available). On a sell listing it is a buyer bid.
    */
   async sendOffer(a: {
     bidId: string;
@@ -690,7 +690,7 @@ export class OtcAgent {
       const relayerFee = ghostRelayerFee;
       payload = { amount, price, seller: who, sellerPayout: payout, relayerFee: relayerFee.toString(), ghost: Boolean(a.ghost), message: a.message };
     } else {
-      if (a.ghost) throw new Error("Ghost mode is for sellers. On a sell listing you are the buyer.");
+      if (a.ghost) throw new Error("Veil delivery is for sellers. On a sell listing you are the buyer.");
       who = a.buyer ? getAddress(a.buyer) : this.requireAddress("Bidding");
       payload = { amount, price, buyer: who, message: a.message };
     }
@@ -953,7 +953,7 @@ export class OtcAgent {
       name = await pc.readContract({ address: t.token, abi: permitAbi, functionName: "name" });
     }
     const nonce = await pc.readContract({ address: t.token, abi: permitAbi, functionName: "nonces", args: [ghost.address] }).catch(() => {
-      throw new Error("Token has no EIP-2612 permit; ghost mode can't deposit it gaslessly.");
+      throw new Error("Token has no EIP-2612 permit; veil delivery can't deposit it gaslessly.");
     });
     const permitSig = await ghost.signTypedData({
       domain: { name, version, chainId: chain.id, verifyingContract: t.token },
@@ -1394,7 +1394,7 @@ function dexImpactOf(sizeUsd: number, liquidityUsd: number) {
   return { liquidityUsd, buyPct: thin ? null : r2((sizeUsd / y) * 100), sellPct: thin ? null : r2((sizeUsd / (y + sizeUsd)) * 100), thin };
 }
 
-/** Ghost mode (gasless relayed deposit) works for deals paid in HYPE or KNTQ only. */
+/** Veil delivery (gasless relayed deposit) works for deals paid in HYPE or KNTQ only. */
 function ghostPayable(payToken: Address, kntq: Address | null): boolean {
   return payToken === zeroAddress || (!!kntq && payToken.toLowerCase() === kntq.toLowerCase());
 }

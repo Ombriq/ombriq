@@ -3,7 +3,7 @@ import type { Address, Hex } from "viem";
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "/api";
 
 export interface ServerConfig {
-  /** product name; also the escrow's EIP-712 domain name, which ghost-mode signatures commit to */
+  /** product name; also the escrow's EIP-712 domain name, which veil-delivery signatures commit to */
   productName?: string;
   chainId: number;
   network?: {
@@ -169,7 +169,7 @@ export interface MarketRow {
 type Amounts = { hype: string; kntq: string; platform: string };
 
 /** GET /stats: settled volume and fees in base units, plus the fee vault. */
-/** the Explore board: Montra launches by tab, each with the sealed blocks open on this desk */
+/** the Explore board: Montra launches by tab, each with the live requests open on this desk */
 /** GET /hypercore/quote: a walk of the live book for one size (no order is sent) */
 export interface StockQuote {
   symbol: string;

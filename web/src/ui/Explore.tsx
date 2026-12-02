@@ -16,7 +16,7 @@ const TABS: { id: Tab; label: string }[] = [
 /** quick-buy sizes, by what the token is paired with */
 const QUICK: Record<string, string[]> = { HYPE: ["0.1", "0.5", "1"], KNTQ: ["50", "250", "1000"] };
 
-/** The seal on a sealed block: a keyhole in a disc of brass. */
+/** The seal on a private request: a keyhole in a disc of brass. */
 export function Seal({ size }: { size?: "lg" }) {
   return (
     <span className={`rm-seal ${size ?? ""}`} aria-hidden="true">
@@ -61,7 +61,7 @@ function Spark({ points }: { points: number[] }) {
   );
 }
 
-/** Symbols for addresses the board has seen, so sealed blocks and activity can name their tokens. */
+/** Symbols for addresses the board has seen, so live requests and activity can name their tokens. */
 function useNames(rows: ExploreRow[] | null, markets: MarketRow[] | null) {
   return useMemo(() => {
     const m = new Map<string, string>([[zeroAddress, "HYPE"]]);

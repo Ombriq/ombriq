@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { BRAND } from "./lib/brand.tsx";
-import { Link, usePath } from "./lib/ui.tsx";
+import { usePath } from "./lib/ui.tsx";
+import { KeyButton, SlotButton } from "./lib/buttons.tsx";
+import { PageHead } from "./ui/PageHead.tsx";
 import { ActivityFeed, Toaster } from "./lib/toast.tsx";
 import { BuyerBid } from "./pages/BuyerBid.tsx";
 import { Developers } from "./pages/Developers.tsx";
@@ -74,10 +76,18 @@ function route(path: string) {
       return <Swap />;
   }
   return (
-    <div className="narrow">
-      <h1>Not found</h1>
-      <Link to="/">Back home</Link>
-    </div>
+    <PageHead
+      slug="404"
+      label="Not found"
+      title="Nothing here."
+      accent="Not even in the dark."
+      sub="This page doesn't exist, or the link lost a piece on the way. A key link only opens when it's complete, including everything after the #."
+    >
+      <div className="btn-group">
+        <KeyButton to="/otc">Open the desk</KeyButton>
+        <SlotButton to="/">Back home</SlotButton>
+      </div>
+    </PageHead>
   );
 }
 
@@ -95,6 +105,11 @@ const TITLES: Record<string, string> = {
   "/refer": "Referrals",
   "/slippage": "Slippage calculator",
   "/makers": "Makers",
+  "/how": "How it works",
+  "/security": "Security",
+  "/docs": "Docs",
+  "/developers": "Developers",
+  "/roadmap": "Roadmap",
   "/about": "About",
 };
 

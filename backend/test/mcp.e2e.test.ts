@@ -248,7 +248,7 @@ describe("MCP agents", { skip: !canRun && "anvil or forge build output missing" 
     const low = await buyerB.call("otc_send_offer", { bidId: listing.bidId, totalPrice: "9800" });
     const high = await buyerA.call("otc_send_offer", { bidId: listing.bidId, totalPrice: "10000" });
     assert.equal(high.as, "buyer");
-    await assert.rejects(buyerA.call("otc_send_offer", { bidId: listing.bidId, totalPrice: "1", ghost: true }), /Ghost mode is for sellers/);
+    await assert.rejects(buyerA.call("otc_send_offer", { bidId: listing.bidId, totalPrice: "1", ghost: true }), /Veil delivery is for sellers/);
 
     const bids = (await seller.call("otc_get_offers", { bidId: listing.bidId })).offers;
     assert.equal(bids.length, 2);

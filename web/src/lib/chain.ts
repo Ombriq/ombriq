@@ -354,7 +354,7 @@ export async function ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex) {
 }
 
 /**
- * Can this token do ghost mode (EIP-2612 gasless approvals)? Asked through our server so it
+ * Can this token do veil delivery (EIP-2612 gasless approvals)? Asked through our server so it
  * works when the visitor's RPC is blocked. null = couldn't tell right now.
  */
 const permitCache = new Map<string, Promise<boolean | null>>();

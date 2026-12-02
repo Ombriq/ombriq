@@ -1,6 +1,6 @@
 /**
  * Keeps an eye on what the desk needs to keep working: the relayer key's HYPE on HyperEVM (it pays every inbox
- * post, so without it /api/rpc, ghost mode and auto-burn all stop) and on Elysium (it pays the relayer's own
+ * post, so without it /api/rpc, veil delivery and auto-burn all stop) and on Elysium (it pays the relayer's own
  * transactions). Low balances show in /api/health and, when ALERT_WEBHOOK_URL is set, go to a webhook once,
  * with a second message when the balance is back.
  */
@@ -71,7 +71,7 @@ export function createMonitor(o: MonitorOptions) {
       checkedAt: l1 !== null || l2 !== null ? now() : status.checkedAt,
     };
     for (const [k, bal, min, where] of [
-      ["hyperEvm", l1, minL1, "HyperEVM (pays every inbox post: /api/rpc, ghost mode and burns stop without it)"],
+      ["hyperEvm", l1, minL1, "HyperEVM (pays every inbox post: /api/rpc, veil delivery and burns stop without it)"],
       ["elysium", l2, minL2, "Elysium (pays the relayer's own transactions)"],
     ] as const) {
       if (bal === null) continue;

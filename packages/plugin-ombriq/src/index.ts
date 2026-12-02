@@ -2,7 +2,7 @@
  * Ombriq plugin for elizaOS: a private OTC desk on Elysium (Hyperliquid's rollup on HyperEVM) for your agent.
  *
  * The agent can list open blocks, post a sealed bid or listing, answer someone else's block with a
- * sealed offer, read the offers on its own blocks, accept one, deposit its side and check the deal.
+ * encrypted quote, read the offers on its own blocks, accept one, deposit its side and check the deal.
  * Everything goes through the Ombriq SDK: offers are encrypted and decrypted on this machine, the
  * server only ever sees ciphertext, and settlement is one transaction through an escrow with no admin.
  *
@@ -135,14 +135,14 @@ export const listBlocks: Action = {
     const rows = (await otc.listBids()).filter((b) => b.secondsLeft > 0 && (!want || b.symbol?.toUpperCase() === want || b.token.toUpperCase() === want));
     if (!rows.length) return { text: want ? `No open blocks for ${want} right now.` : "No open blocks on Ombriq right now.", data: { blocks: [] } };
     const lines = rows.slice(0, 15).map(
-      (b) => `• ${b.side === "sell" ? "SELL" : "BUY"} ${b.amount ? `${b.amount} ` : "a USD-sized block of "}${b.symbol ?? b.token} for ${b.payWith} · ${b.offers} sealed answer(s) · ${left(b.secondsLeft)} left · id ${b.bidId}`,
+      (b) => `• ${b.side === "sell" ? "SELL" : "BUY"} ${b.amount ? `${b.amount} ` : "a USD-sized block of "}${b.symbol ?? b.token} for ${b.payWith} · ${b.offers} encrypted quote(s) · ${left(b.secondsLeft)} left · id ${b.bidId}`,
     );
-    return { text: `Open blocks on Ombriq (prices are sealed):\n${lines.join("\n")}`, data: { blocks: rows } };
+    return { text: `Open blocks on Ombriq (prices are encrypted):\n${lines.join("\n")}`, data: { blocks: rows } };
   }),
   examples: [
     [
       { name: "{{user}}", content: { text: "What OTC blocks are open on Ombriq?" } },
-      { name: "{{agent}}", content: { text: "Open blocks on Ombriq (prices are sealed): …", actions: ["OMBRIQ_LIST_BLOCKS"] } },
+      { name: "{{agent}}", content: { text: "Open blocks on Ombriq (prices are encrypted): …", actions: ["OMBRIQ_LIST_BLOCKS"] } },
     ],
   ],
 };
@@ -151,7 +151,7 @@ export const postBlock: Action = {
   name: "OMBRIQ_POST_BLOCK",
   similes: ["OMBRIQ_POST_BID", "OMBRIQ_LIST_FOR_SALE", "POST_OTC_BID", "SELL_PRIVATELY"],
   description:
-    "Post a sealed OTC block on Ombriq. side=buy posts a bid (size in USD or tokens) and sellers answer with sealed prices; side=sell lists tokens and buyers answer. Free to post. Capped by OMBRIQ_MAX_USD.",
+    "Post a sealed OTC block on Ombriq. side=buy posts a bid (size in USD or tokens) and sellers answer with encrypted prices; side=sell lists tokens and buyers answer. Free to post. Capped by OMBRIQ_MAX_USD.",
   routingHint: "user wants to buy or sell a block privately / OTC on Ombriq -> OMBRIQ_POST_BLOCK; don't use for DEX swaps",
   parameters: [
     { name: "side", description: "buy (post a bid) or sell (list tokens)", required: true, schema: { type: "string", enum: ["buy", "sell"] } },
@@ -207,7 +207,7 @@ export const postBlock: Action = {
 export const getOffers: Action = {
   name: "OMBRIQ_GET_OFFERS",
   similes: ["OMBRIQ_READ_OFFERS", "OMBRIQ_SEALED_ANSWERS"],
-  description: "Decrypt and show the sealed answers on one of this agent's Ombriq blocks: price, amount, whether the sender's wallet signature checks out and whether it holds the funds.",
+  description: "Decrypt and show the encrypted quotes on one of this agent's Ombriq blocks: price, amount, whether the sender's wallet signature checks out and whether it holds the funds.",
   routingHint: "user asks what offers / answers / bids came in on their Ombriq block -> OMBRIQ_GET_OFFERS",
   parameters: [{ name: "bidId", description: "The block id returned when it was posted", required: true, schema: { type: "string" } }],
   validate: always,
@@ -220,12 +220,12 @@ export const getOffers: Action = {
       (o) =>
         `• ${o.amount} for ${o.totalPrice} ${o.payWith} (${o.unitPrice.toPrecision(6)} each) · ${o.verified ? "signed by its wallet" : "UNVERIFIED signature"} · ${o.hasFunds === false ? "wallet can't cover it" : o.hasFunds ? "funds checked" : "funds unknown"} · ${o.status} · offer ${o.offerId}`,
     );
-    return { text: `Sealed answers on ${bidId}:\n${lines.join("\n")}`, data: { offers: offers.map(({ ...o }) => ({ ...o, _offer: undefined })) } };
+    return { text: `Encrypted quotes on ${bidId}:\n${lines.join("\n")}`, data: { offers: offers.map(({ ...o }) => ({ ...o, _offer: undefined })) } };
   }),
   examples: [
     [
       { name: "{{user}}", content: { text: "Any offers on my Ombriq bid abc123?" } },
-      { name: "{{agent}}", content: { text: "Sealed answers on abc123: …", actions: ["OMBRIQ_GET_OFFERS"] } },
+      { name: "{{agent}}", content: { text: "Encrypted quotes on abc123: …", actions: ["OMBRIQ_GET_OFFERS"] } },
     ],
   ],
 };
@@ -233,7 +233,7 @@ export const getOffers: Action = {
 export const acceptOffer: Action = {
   name: "OMBRIQ_ACCEPT_OFFER",
   similes: ["OMBRIQ_TAKE_OFFER"],
-  description: "Accept one sealed answer on this agent's Ombriq block. This fixes the deal terms; both sides then deposit. Refuses unverified answers and anything over OMBRIQ_MAX_USD.",
+  description: "Accept one encrypted quote on this agent's Ombriq block. This fixes the deal terms; both sides then deposit. Refuses unverified answers and anything over OMBRIQ_MAX_USD.",
   routingHint: "user explicitly accepts a specific offer id on their Ombriq block -> OMBRIQ_ACCEPT_OFFER; never accept without the user naming the offer",
   tags: ["capability:execute"],
   parameters: [
@@ -269,7 +269,7 @@ export const acceptOffer: Action = {
 export const sendOffer: Action = {
   name: "OMBRIQ_SEND_OFFER",
   similes: ["OMBRIQ_ANSWER_BLOCK", "OMBRIQ_QUOTE"],
-  description: "Answer someone else's open Ombriq block with a sealed, signed price: an offer to sell into a bid, or a bid on a listing. Only the poster can read it.",
+  description: "Answer someone else's open Ombriq block with an encrypted, signed price: an offer to sell into a bid, or a bid on a listing. Only the poster can read it.",
   routingHint: "user wants to answer / quote / make an offer on an existing Ombriq block id -> OMBRIQ_SEND_OFFER",
   parameters: [
     { name: "bidId", description: "The block to answer", required: true, schema: { type: "string" } },
@@ -353,7 +353,7 @@ export const dealStatus: Action = {
 
 export const ombriqPlugin: Plugin = {
   name: "ombriq",
-  description: "Private OTC block trades on Elysium (Hyperliquid's rollup on HyperEVM): sealed bids and listings for crypto, tokenized stocks and any ERC-20, paid in HYPE or KNTQ, settled through an escrow with no admin key.",
+  description: "Private OTC block trades on Elysium (Hyperliquid's rollup on HyperEVM): encrypted quotes and listings for crypto, tokenized stocks and any ERC-20, paid in HYPE or KNTQ, settled through an escrow with no admin key.",
   actions: [listBlocks, postBlock, sendOffer, getOffers, acceptOffer, deposit, dealStatus],
   config: {
     OMBRIQ_API: process.env.OMBRIQ_API ?? null,

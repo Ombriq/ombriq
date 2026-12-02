@@ -34,7 +34,7 @@ export interface Deps {
   cfg: Config;
   db: DatabaseSync;
   relayer: Relayer;
-  /** ghost-mode relayers of the other desks' chains, by chain id (desks.ts) */
+  /** veil-delivery relayers of the other desks' chains, by chain id (desks.ts) */
   relayers?: Record<number, Relayer>;
   readPrice: (token: Address, src: PriceSource) => Promise<PriceQuote>;
   readToken?: (token: Address, chainId?: number) => Promise<TokenInfo>;
@@ -85,7 +85,7 @@ export interface Deps {
 
 /**
  * The API (mounted at /api by site.ts). Each part lives in src/routes: middleware.ts (CORS, size cap, rate
- * limits, errors), system.ts (health, bridge, RPC, relayer, docs), rfqs.ts (postings, sealed answers, deals),
+ * limits, errors), system.ts (health, bridge, RPC, relayer, docs), rfqs.ts (postings, encrypted quotes, deals),
  * receipts.ts, tokens.ts, stats.ts, markets.ts and hypercore.ts (stocks on Hyperliquid's order book), all sharing
  * one context (context.ts).
  */

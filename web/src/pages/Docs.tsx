@@ -1246,7 +1246,7 @@ cast storage ${cfg?.escrow ?? "<escrow>"} 0xb53127684a568b3173ae13b9f8a6016e243e
                 ))}
               </tbody>
             </table>
-            <p className="dx-p">Nothing is deleted automatically yet. Private links stay in your browser; clearing site data removes them.</p>
+            <p className="dx-p">Nothing is deleted automatically yet. Key links stay in your browser; clearing site data removes them.</p>
             <h3 className="dx-h3">Services involved</h3>
             <table className="dx-table stack">
               <tbody>

@@ -57,7 +57,7 @@ export function createContext(deps: Deps) {
     const id = typeof r === "number" ? r : r?.chain_id;
     return (id ? deskById(desks, id) : null) ?? primary;
   };
-  /** the ghost-mode relayer of a desk's chain */
+  /** the veil-delivery relayer of a desk's chain */
   const relayerFor = (chainId: number): Relayer | null => (chainId === primary.chainId ? relayer : (deps.relayers?.[chainId] ?? null));
 
   // market data sources (each injectable for tests)

@@ -88,7 +88,7 @@ export interface TokenInfo {
   symbol: string | null;
   decimals: number | null;
   totalSupply: string | null;
-  /** Has EIP-2612 permit (needed for gasless ghost-mode deposits). */
+  /** Has EIP-2612 permit (needed for gasless veil-delivery deposits). */
   permit: boolean;
   blockNumber: string;
 }

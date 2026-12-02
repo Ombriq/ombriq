@@ -1,5 +1,5 @@
 /**
- * Per-browser convenience copies of your private links, so you can find your bids/offers again.
+ * Per-browser convenience copies of your key links, so you can find your bids/offers again.
  * The link itself (with its #secret) is the real key; this is just a shortcut list.
  */
 import type { BuyerBid, Offer } from "./sealed.ts";
@@ -43,7 +43,7 @@ export const saved = {
   offer: (id: string) => read<SavedOffer>("ombriq.offers").find((o) => o.id === id),
 };
 
-// ── backup: move your private links to another browser or device ──
+// ── backup: move your key links to another browser or device ──
 
 const LINK = /^\/(bid|offer)\/[\w-]{1,64}#[\w\-=&.%~]{1,2000}$/;
 const isBid = (x: unknown): x is SavedBid => {

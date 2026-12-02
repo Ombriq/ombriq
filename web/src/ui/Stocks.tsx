@@ -7,7 +7,7 @@ import { PageHead } from "./PageHead.tsx";
 
 /**
  * Stocks: the tokenized stocks with their own order books on Hyperliquid. Pick one, see it live, and check what
- * your size would cost on its book right now, next to what a sealed block costs.
+ * your size would cost on its book right now, next to what a private request costs.
  */
 
 const SIZES = [1_000, 5_000, 25_000, 100_000];

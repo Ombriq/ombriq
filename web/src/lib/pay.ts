@@ -58,12 +58,12 @@ export function useKeepPayValid(pay: PaySymbol, options: PaySymbol[], setPay: (p
   }, [pay, key]);
 }
 
-/** Ghost mode (gasless relayed deposit) works only for deals paid in HYPE or KNTQ. */
+/** Veil delivery (gasless relayed deposit) works only for deals paid in HYPE or KNTQ. */
 export function ghostPayable(payToken: Address, kntq: Address | null | undefined): boolean {
   return payToken === zeroAddress || (!!kntq && payToken.toLowerCase() === kntq.toLowerCase());
 }
 
-/** Why the ghost-mode button is off on a deal paid in the platform token. */
+/** Why the veil-delivery button is off on a deal paid in the platform token. */
 export const NO_GHOST_PAY = () => `Veil delivery works for deals paid in HYPE or KNTQ. On a deal paid in $${PLATFORM_TOKEN.symbol}, deliver from your wallet.`;
 
 export const PAY_TITLE: Record<PaySymbol, string | undefined> = {

@@ -63,7 +63,7 @@ describe("share card", () => {
 
   it("draws an open block's card without any price", () => {
     const svg = blockCardSvg({ side: "buy", size: "~$5,000 of NVDA", paySymbol: "KNTQ", answers: 2, secondsLeft: 3 * 3600 + 120, open: true, id: "abc123" });
-    assert.ok(svg.includes("BUYING") && svg.includes("~$5,000 of NVDA") && svg.includes("sealed offers only") && svg.includes("3h 2m"));
+    assert.ok(svg.includes("BUYING") && svg.includes("~$5,000 of NVDA") && svg.includes("quotes encrypted to the requester") && svg.includes("3h 2m"));
     assert.ok(!/\$\d+(\.\d+)? (per|each)/.test(svg));
     const closed = blockCardSvg({ side: "sell", size: "1,000 TSLA", paySymbol: "OMBRIQ", answers: 0, secondsLeft: -5, open: true, id: "x" });
     assert.ok(closed.includes("CLOSED") && closed.includes("SELLING"));

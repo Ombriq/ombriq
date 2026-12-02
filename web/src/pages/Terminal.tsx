@@ -323,7 +323,7 @@ export function Terminal() {
   );
 }
 
-/** /mine: the private links this browser has saved. */
+/** /mine: the key links this browser has saved. */
 export function MyLinks() {
   const [, setTick] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
