@@ -8,8 +8,8 @@
  *
  * Settings (character `settings`/`secrets` or environment):
  *   OMBRIQ_PRIVATE_KEY  optional; a dedicated wallet. Without it, deposits return unsigned transactions.
- *   OMBRIQ_MAX_USD      hard cap per block the agent may post or accept, in USD (default 1000)
- *   OMBRIQ_API          the desk's API, e.g. https://<site>/api (default http://localhost:8787/api)
+ *   OMBRIQ_MAX_USD      hard cap per deal the agent may post or accept, in USD (default 1000)
+ *   OMBRIQ_API          the desk's API, (default https://ombriq.com/api)
  *   OMBRIQ_RPC_URL      optional Elysium RPC override (default: the desk's own /api/rpc, which carries sends through Elysium's inbox)
  *   OMBRIQ_STATE        where the keys to the agent's blocks and offers are kept (default ~/.ombriq/eliza-state.json)
  *
@@ -22,7 +22,7 @@ import { getAddress, isAddress, type Hex } from "viem";
 import { OtcAgent } from "../../../backend/src/sdk/client.ts";
 import { FileStore } from "../../../backend/src/sdk/file-store.ts";
 
-const DEFAULT_API = "http://localhost:8787/api";
+const DEFAULT_API = "https://ombriq.com/api";
 const DEFAULT_MAX_USD = 1000;
 const PAY = ["HYPE", "KNTQ", "PLATFORM"] as const;
 type Pay = (typeof PAY)[number];
@@ -282,12 +282,12 @@ export const sendOffer: Action = {
     const totalPrice = str(p.totalPrice)?.replace(/,/g, "");
     if (!bidId || !totalPrice) throw new Error("Give the block id and your total price.");
     const res = (await otc.sendOffer({ bidId, totalPrice, amount: str(p.amount)?.replace(/,/g, "") })) as { offerId: string };
-    return { text: `Sealed answer sent on block ${bidId} (answer ${res.offerId}). Only the poster can read the price.`, data: res };
+    return { text: `Encrypted quote sent on block ${bidId} (answer ${res.offerId}). Only the poster can read the price.`, data: res };
   }),
   examples: [
     [
       { name: "{{user}}", content: { text: "Offer 4,400 KNTQ on Ombriq bid abc123" } },
-      { name: "{{agent}}", content: { text: "Sealed answer sent on block abc123…", actions: ["OMBRIQ_SEND_OFFER"] } },
+      { name: "{{agent}}", content: { text: "Encrypted quote sent on block abc123…", actions: ["OMBRIQ_SEND_OFFER"] } },
     ],
   ],
 };
@@ -353,7 +353,7 @@ export const dealStatus: Action = {
 
 export const ombriqPlugin: Plugin = {
   name: "ombriq",
-  description: "Private OTC block trades on Elysium (Hyperliquid's rollup on HyperEVM): encrypted quotes and listings for crypto, tokenized stocks and any ERC-20, paid in HYPE or KNTQ, settled through an escrow with no admin key.",
+  description: "The dark pool for Hyperliquid: OTC requests on Elysium (Hyperliquid's rollup on HyperEVM) with encrypted quotes for crypto, tokenized stocks and any ERC-20, paid in HYPE or KNTQ, settled through an escrow with no admin key.",
   actions: [listBlocks, postBlock, sendOffer, getOffers, acceptOffer, deposit, dealStatus],
   config: {
     OMBRIQ_API: process.env.OMBRIQ_API ?? null,

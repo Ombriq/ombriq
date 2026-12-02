@@ -1,6 +1,6 @@
 # plugin-ombriq
 
-![Ombriq plugin for elizaOS](images/banner.png)
+![Ombriq plugin for elizaOS](images/banner.jpg)
 
 elizaOS plugin for Ombriq: the dark pool OTC desk on Elysium (Hyperliquid). Your agent can post a buy request or listing for crypto (KNTQ, MONTRA, Montra launches), a tokenized stock (wNVDAx, EQTSLA, wSPYx and more) or any ERC-20, answer other people's blocks, read the offers sent to it, accept one, and settle both sides in one transaction through an escrow with no owner, admin key or upgrade.
 
@@ -10,11 +10,10 @@ Built for elizaOS v2 (`@elizaos/core` 2.x). It only imports types from core, so 
 
 ## Install
 
-The plugin is distributed from GitHub releases (it isn't on npm):
-
 ```bash
-bun add https://ombriq.com/downloads/plugin-ombriq-0.1.0.tgz
-# or: npm install https://ombriq.com/downloads/plugin-ombriq-0.1.0.tgz
+elizaos plugins add plugin-ombriq
+# or: bun add plugin-ombriq
+# or: npm install plugin-ombriq
 ```
 
 Add it to your character:

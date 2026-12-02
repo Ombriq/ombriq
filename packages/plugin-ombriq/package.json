@@ -1,7 +1,17 @@
 {
   "name": "plugin-ombriq",
   "version": "0.1.0",
-  "description": "elizaOS plugin for Ombriq: private OTC block trades on Elysium (Hyperliquid). Post sealed bids and listings for crypto, tokenized stocks and any ERC-20, read encrypted offers, accept, deposit and settle through an escrow with no admin key.",
+  "description": "elizaOS plugin for Ombriq, the dark pool for Hyperliquid. Your agent posts OTC requests, gets encrypted quotes for crypto, tokenized stocks and any ERC-20 on Elysium, accepts one and settles both legs atomically through an escrow with no admin key.",
+  "author": "Ombriq",
+  "homepage": "https://ombriq.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ombriq/ombriq.git",
+    "directory": "packages/plugin-ombriq"
+  },
+  "bugs": {
+    "url": "https://github.com/Ombriq/ombriq/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,7 +24,7 @@
   },
   "files": [
     "dist",
-    "images",
+    "images/*.jpg",
     "README.md",
     "LICENSE"
   ],
@@ -31,7 +41,9 @@
     "hyperliquid",
     "stock-tokens",
     "defi",
-    "ai-agents"
+    "ai-agents",
+    "dark-pool",
+    "rfq"
   ],
   "license": "MIT",
   "engines": {
@@ -56,12 +68,12 @@
       },
       "OMBRIQ_MAX_USD": {
         "type": "string",
-        "description": "Hard cap per block the agent may post or accept, in USD. Default 1000.",
+        "description": "Hard cap per deal the agent may post or accept, in USD. Default 1000.",
         "required": false
       },
       "OMBRIQ_API": {
         "type": "string",
-        "description": "Ombriq API. e.g. https://<site>/api",
+        "description": "Ombriq API. Default https://ombriq.com/api",
         "required": false
       },
       "OMBRIQ_RPC_URL": {
@@ -71,7 +83,7 @@
       },
       "OMBRIQ_STATE": {
         "type": "string",
-        "description": "Where the keys to the agent's blocks and offers are kept. Default ~/.ombriq/eliza-state.json",
+        "description": "Where the keys to the agent's requests and quotes are kept. Default ~/.ombriq/eliza-state.json",
         "required": false
       }
     }
