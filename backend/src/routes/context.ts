@@ -15,6 +15,7 @@ import { openVsDexStore, vsDex, vsQuote } from "../vsdex.ts";
 import { openActivity } from "../activity.ts";
 import { openMakers } from "../makers.ts";
 import { deskById, desksOf, payTokenOn, type Desk } from "../desks.ts";
+import { createRoom } from "../room.ts";
 import type { Relayer } from "../relayer.ts";
 import { trimEnd } from "../text.ts";
 
@@ -28,6 +29,8 @@ const NO_FILLS = { count: 0, amount: null } as const;
 export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number; amount: string | null } = NO_FILLS) {
   return {
     id: r.id,
+    /** in the private room: only makers with a room pass see it */
+    private: !!r.private,
     side: r.side,
     token: r.token,
     payToken: r.pay_token,
@@ -51,6 +54,16 @@ export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number;
 export function createContext(deps: Deps) {
   const { cfg, db, relayer } = deps;
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  // the private room: makers holding enough of the platform token see its requests (room.ts)
+  const room = createRoom({
+    token: deps.roomBalance && deps.verifySig ? cfg.platformToken.address : null,
+    minWhole: cfg.privateRoomMin,
+    balanceOf: (h) => deps.roomBalance!(h),
+    verify: (a, m, s) => deps.verifySig!(a, m, s),
+    now,
+  });
+  /** the wallet behind this request's room pass (x-room-pass header), or null */
+  const roomPass = (c: Context) => room.check(c.req.header("x-room-pass"));
 
   // the desk's chains (desks.ts): Elysium first, then HyperEVM for stocks when it is on
   const desks = desksOf(cfg);
@@ -220,7 +233,7 @@ export function createContext(deps: Deps) {
   };
 
   return {
-    cfg, db, relayer, deps, now, desks, primary, deskOf, relayerFor,
+    cfg, db, relayer, deps, now, desks, primary, deskOf, relayerFor, room, roomPass,
     rfq, quoteCount, escrowOf, fillsOf, activity, makers, pub, markets,
     burnPay, sym, payTokenFor, publicRpc, cardHost,
     receiptFor, isHash, vsDexStore, tokenMeta, payUsdOf, ensureVsDex,

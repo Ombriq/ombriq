@@ -290,6 +290,23 @@ export const openapi = {
         responses: { 200: ok("Recorded", { type: "object" }), 400: err("Not this deal's settlement"), 404: err("Not found"), 409: err("No accepted deal") },
       },
     },
+    "/room/pass": {
+      post: {
+        summary: "Enter the private room: trade a signed message for a pass that shows and quotes private-room requests",
+        description:
+          "Sign the text `Ombriq private room\\nWallet: <checksummed address>\\nIssued: <unix seconds>` with the wallet (personal_sign) and send it within 10 minutes. The wallet must hold at least /health `privateRoom.minHolding` of the platform token on Elysium. Send the pass back in the `x-room-pass` header; it lasts 6 hours.",
+        requestBody: body({
+          type: "object",
+          required: ["address", "issuedAt", "signature"],
+          properties: { address, issuedAt: { type: "integer" }, signature: { type: "string", pattern: "^0x[0-9a-fA-F]+$" } },
+        }),
+        responses: {
+          200: ok("Pass", { type: "object", properties: { pass: { type: "string" }, address, expiresAt: { type: "integer" } } }),
+          400: err("Bad request, or the room is off"),
+          403: err("Not this wallet's signature, or it holds too little"),
+        },
+      },
+    },
     "/token/{address}/market": {
       get: {
         summary:

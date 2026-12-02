@@ -767,3 +767,45 @@ button.pay-ic {
   align-items: center;
   gap: 8px;
 }
+
+/* the private room: a lock mark on its requests, the bar above lists, and the gate */
+.pr-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgb(143 245 220 / 0.35);
+  color: var(--rm-cool);
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.pr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-bg-2);
+  color: var(--rm-fg-2);
+  font-size: var(--rm-t-sm);
+}
+.pr-bar > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pr-bar.is-in {
+  border-color: rgb(143 245 220 / 0.3);
+}
+.pr-gate {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}

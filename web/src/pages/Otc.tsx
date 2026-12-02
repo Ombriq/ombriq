@@ -12,6 +12,8 @@ import { Err, Link, navigate, useAction } from "../lib/ui.tsx";
 import { compact, TokenAvatar } from "./Terminal.tsx";
 import { toast } from "../lib/toast.tsx";
 import { PageHead } from "../ui/PageHead.tsx";
+import { PrivateMark, useRoomMin } from "../ui/PrivateRoom.tsx";
+import { PLATFORM_TOKEN } from "../lib/brand.tsx";
 
 /**
  * The desk: compose a private request on the left, watch it take shape on the right exactly as the room will see it
@@ -184,6 +186,7 @@ function Ticket({
   pay,
   win,
   partial,
+  privateMin,
 }: {
   side: "buy" | "sell";
   token: TokenInfo | null;
@@ -192,6 +195,8 @@ function Ticket({
   pay: string;
   win: number;
   partial: boolean;
+  /** the private room's bar ("1,000,000") when this request is private */
+  privateMin?: string | null;
 }) {
   const [view, setView] = useState<"room" | "you">("room");
   const room = view === "room";
@@ -240,6 +245,10 @@ function Ticket({
           <dd className="rm-code">{winLabel}</dd>
         </div>
         <div>
+          <dt>Seen by</dt>
+          <dd className="rm-code">{privateMin ? `makers holding ${privateMin} ${PLATFORM_TOKEN.symbol}` : "every maker"}</dd>
+        </div>
+        <div>
           <dt>Partial fills</dt>
           <dd className="rm-code">{partial ? "allowed" : "all or nothing"}</dd>
         </div>
@@ -254,7 +263,7 @@ function Ticket({
       </dl>
 
       <div className="dk-stub">
-        <span className="rm-code">{room ? "This is everything the desk shows others: token, amount and terms. Never a price." : "Your key is created in this browser when you open the request. The key link carries it, so keep it safe."}</span>
+        <span className="rm-code">{room ? (privateMin ? `Only makers holding ${privateMin} ${PLATFORM_TOKEN.symbol} see this: token, amount and terms. Never a price.` : "This is everything the desk shows others: token, amount and terms. Never a price.") : "Your key is created in this browser when you open the request. The key link carries it, so keep it safe."}</span>
       </div>
     </aside>
   );
@@ -305,6 +314,7 @@ function Room({ chainId }: { chainId?: number }) {
               <TokenAvatar address={r.token} symbol={t?.symbol} size={30} />
               <span className="nm">
                 <b>{t?.symbol ?? `${r.token.slice(0, 6)}…`}</b>
+                {r.private && <PrivateMark />}
                 <span className={`dk-side ${s}`}>{s === "buy" ? "Buying" : "Selling"}</span>
               </span>
               <span className="rm-code">{r.amount && t ? compact(r.amount, t.decimals) : r.sizeUsd ? `~$${compact(BigInt(Math.round(r.sizeUsd)), 0)}` : ""}</span>
@@ -400,6 +410,9 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
   const [win, setWin] = useState(86400);
   const [picking, setPicking] = useState(false);
   const [partial, setPartial] = useState(true);
+  // the private room: only makers holding the platform token minimum see the request
+  const roomMin = useRoomMin();
+  const [priv, setPriv] = useState(false);
   // Elysium tokens are priced from their DEX pool; a stock from its own book on Hyperliquid
   const market = useMarket(stocks ? null : token?.address);
   const stockPx = useStockPrice(stocks ? (known.find((m) => m.address.toLowerCase() === token?.address.toLowerCase())?.symbol ?? null) : null);
@@ -419,11 +432,11 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
     if (side === "buy") {
       const v = Number(usd.replace(/[,\s$]/g, ""));
       if (!Number.isFinite(v) || v < 5) throw new Error("Minimum $5.");
-      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial, chainId };
+      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
     } else {
       const base = parseUnits(amount.replace(/[,\s]/g, "") || "0", token.decimals);
       if (base <= 0n) throw new Error("Enter how many tokens you are selling.");
-      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, allowPartial: partial, chainId };
+      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
     }
     const res = await api.createRfq(body);
     const link = `/bid/${res.id}#t=${res.manageToken}&k=${toUrl(keys.secretKey)}`;
@@ -588,6 +601,20 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
                 <small>{side === "buy" ? "Several sellers can each fill part of your size." : "Several buyers can each take part of the amount."}</small>
               </span>
             </label>
+            {roomMin && (
+              <label className="dk-switch" aria-label="Private room">
+                <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} />
+                <span className="track" aria-hidden="true">
+                  <i />
+                </span>
+                <span>
+                  <b>Private room</b>
+                  <small>
+                    Only makers holding {roomMin} ${PLATFORM_TOKEN.symbol} see it. It stays off the public list and the live feed.
+                  </small>
+                </span>
+              </label>
+            )}
           </fieldset>
 
           <Err msg={submit.error} />
@@ -603,7 +630,7 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
         </form>
 
         <div className="dk-side-col">
-          <Ticket side={side} token={token} sizeText={sizeText} sizeHint={sizeHint} pay={pay} win={win} partial={partial} />
+          <Ticket side={side} token={token} sizeText={sizeText} sizeHint={sizeHint} pay={pay} win={win} partial={partial} privateMin={priv ? roomMin : null} />
           <Room chainId={chainId} />
         </div>
       </div>

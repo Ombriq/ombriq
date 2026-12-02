@@ -8,6 +8,8 @@ import { sideOf } from "../lib/sealed.ts";
 import { exportBackup, importBackup, saved } from "../lib/store.ts";
 import { Copy, Link, short, useNow, usePoll } from "../lib/ui.tsx";
 import { NewBlock } from "./NewBlock.tsx";
+import { PrivateMark, RoomBar } from "../ui/PrivateRoom.tsx";
+import { useRoomPass } from "../lib/room.ts";
 import { dropZeros } from "../lib/text.ts";
 
 // ───────────────────────── helpers ─────────────────────────
@@ -130,7 +132,9 @@ function Row({ r, now }: { r: Rfq; now: number }) {
       <span className="bk-tok">
         <TokenAvatar address={r.token} symbol={tok?.symbol} size={42} />
         <span className="nm">
-          <b>{tok?.symbol ?? `${r.token.slice(0, 6)}…`}</b>
+          <b>
+            {tok?.symbol ?? `${r.token.slice(0, 6)}…`} {r.private && <PrivateMark />}
+          </b>
           <span>
             {stocksDesk ? "HyperEVM · " : ""}
             {tok?.name && tok.name !== tok.symbol ? tok.name : `${r.token.slice(0, 6)}…${r.token.slice(-4)}`}
@@ -157,7 +161,9 @@ type Filter = "all" | "buy" | "sell";
 
 export function Terminal() {
   const now = useNow();
-  const { data, error } = usePoll(api.listRfqs, 6000, []);
+  // entering or leaving the private room changes what the list shows: poll again right away
+  const room = useRoomPass();
+  const { data, error } = usePoll(api.listRfqs, 6000, [room?.pass]);
   // /app?new=buy or ?new=sell opens the panel directly (handy for sharing "post a block" links).
   const [sheet, setSheet] = useState<null | "buy" | "sell">(() => {
     const v = new URLSearchParams(window.location.search).get("new");
@@ -233,6 +239,8 @@ export function Terminal() {
           </div>
         ))}
       </dl>
+
+      <RoomBar />
 
       {error && <p className="err">Can't reach the desk right now: {error}. It retries on its own.</p>}
 

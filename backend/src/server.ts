@@ -26,7 +26,7 @@ import { offsiteFromEnv, type OffsiteConfig } from "./offsite.ts";
 import { hyperEvmChain } from "./chain.ts";
 import { createWithdrawals } from "./withdrawals.ts";
 import { feedFromEnv } from "./feed.ts";
-import { createPublicClient, http, parseEther, type PublicClient } from "viem";
+import { createPublicClient, erc20Abi, http, parseEther, verifyMessage, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 try {
@@ -218,6 +218,11 @@ const api = createApp({
   escrowChecks: () => ({ [cfg.chainId]: escrowCheck, ...(heDesk ? { [heDesk.chainId]: heEscrowCheck } : {}) }),
   // new requests and settled deals to the community channels, when FEED_* is set
   feed: feedFromEnv(process.env) ?? undefined,
+  // the private room: the platform token held on Elysium, and wallet signatures (plain wallets offline, smart wallets on-chain)
+  roomBalance: cfg.platformToken.address
+    ? (holder) => publicClient.readContract({ address: cfg.platformToken.address!, abi: erc20Abi, functionName: "balanceOf", args: [holder] })
+    : undefined,
+  verifySig: async (address, message, signature) => (await verifyMessage({ address, message, signature }).catch(() => false)) || publicClient.verifyMessage({ address, message, signature }).catch(() => false),
   rpc,
   montra: montra ? () => montra.current() : undefined,
   quotePrices,

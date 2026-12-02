@@ -83,6 +83,9 @@ export interface Deps {
   hypercore?: HyperCore;
   /** the public feed for community channels (feed.ts): new requests and settled deals, never a price */
   feed?: FeedSend;
+  /** the private room (room.ts): a wallet's platform-token balance on the primary chain, and a signature check */
+  roomBalance?: (holder: Address) => Promise<bigint>;
+  verifySig?: (address: Address, message: string, signature: Hex) => Promise<boolean>;
   now?: () => number; // unix seconds, injectable for tests
 }
 

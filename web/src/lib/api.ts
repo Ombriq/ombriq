@@ -31,6 +31,8 @@ export interface ServerConfig {
   /** the platform token, filled in from the server once it launches on Montra (PLATFORM_TOKEN_* env vars) */
   platformToken?: { address: Address | null; symbol: string; montraUrl: string | null; discountMin: string | null };
   relayer: { enabled: boolean; address: Address | null; minFee: { hype: string; kntq: string }; sendMode?: "inbox" | "direct" };
+  /** the private room: requests only makers holding at least minHolding of the platform token see */
+  privateRoom?: { enabled: boolean; token: Address | null; minHolding: string | null };
   /** what deals can be paid in: HYPE, KNTQ and (once live) the platform token, whose fee is burned */
   payTokens?: { symbol: string; address: Address; decimals: number; feeBps?: number; feeBurned?: boolean; native?: boolean }[];
   /** every chain the desk trades on, Elysium first: tokens there, tokenized stocks on HyperEVM (999) */
@@ -68,6 +70,8 @@ export interface Rfq {
   partial?: boolean;
   /** the chain it trades on: Elysium (99901) or HyperEVM (999, tokenized stocks) */
   chainId?: number;
+  /** in the private room: only makers holding enough of the platform token see it */
+  private?: boolean;
   filled?: number;
   /** token base units already covered by accepted fills (fixed-size postings) */
   filledAmount?: string | null;
@@ -150,22 +154,51 @@ export async function withRetry<T>(fn: () => Promise<T>, onRetry?: (msg: string)
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** the server's short error code, e.g. "private" for a private-room request without a pass */
+  code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+// ─────────────────────────── the private room pass (kept for this tab only) ───────────────────────────
+
+const ROOM_KEY = "ombriq.roomPass";
+export type RoomPass = { pass: string; address: Address; expiresAt: number };
+/** This tab's room pass while it has at least a minute left, else null. */
+export function roomPass(): RoomPass | null {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? "null") as RoomPass | null;
+    return p && p.expiresAt - 60 > Date.now() / 1000 ? p : null;
+  } catch {
+    return null;
+  }
+}
+export function setRoomPass(p: RoomPass | null) {
+  if (p) sessionStorage.setItem(ROOM_KEY, JSON.stringify(p));
+  else sessionStorage.removeItem(ROOM_KEY);
+  window.dispatchEvent(new Event("ombriq:room"));
 }
 
 async function req<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      // makers who entered the private room see its requests
+      ...(roomPass() ? { "x-room-pass": roomPass()!.pass } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = json.problems ? `: ${json.problems.join("; ")}` : json.issues ? `: ${json.issues.map((i: any) => i.message).join("; ")}` : "";
-    throw new ApiError(res.status, (json.error ?? `HTTP ${res.status}`) + detail);
+    // a private-room refusal carries a sentence for people in `message`
+    const text = json.error === "private" && json.message ? json.message : (json.error ?? `HTTP ${res.status}`) + detail;
+    throw new ApiError(res.status, text, typeof json.error === "string" ? json.error : null);
   }
   return json as T;
 }
@@ -381,7 +414,10 @@ export const api = {
   stockQuote: (symbol: string, side: "buy" | "sell", usd: number) =>
     req<StockQuote>("GET", `/hypercore/quote?symbol=${encodeURIComponent(symbol)}&side=${side}&usd=${usd}`),
   marketChart: (symbol: string, range: ChartRange) => req<MarketChart>("GET", `/markets/${symbol}/chart?range=${range}`),
-  getRfq: (id: string) => req<Rfq>("GET", `/rfqs/${id}`),
+  /** the poster passes its manage token: that also opens its own private-room request */
+  getRfq: (id: string, t?: string) => req<Rfq>("GET", `/rfqs/${id}`, undefined, t),
+  /** trade a signed room message for a pass (the desk checks the wallet's holding) */
+  roomPass: (body: { address: Address; issuedAt: number; signature: Hex }) => req<RoomPass>("POST", "/room/pass", body),
   createRfq: (body: {
     side: "buy" | "sell";
     token: string;
@@ -394,6 +430,8 @@ export const api = {
     allowPartial?: boolean;
     /** omitted: Elysium. 999: the HyperEVM stocks desk */
     chainId?: number;
+    /** the private room: only makers holding enough of the platform token see it */
+    private?: boolean;
   }) => req<{ id: string; manageToken: string; expiresAt: number }>("POST", "/rfqs", body),
   cancelRfq: (id: string, t: string) => req<{ ok: true }>("POST", `/rfqs/${id}/cancel`, {}, t),
   listQuotes: (id: string, t: string) => req<SealedQuote[]>("GET", `/rfqs/${id}/quotes`, undefined, t),

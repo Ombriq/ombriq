@@ -32,6 +32,8 @@ export interface Config {
    * The escrow also accepts it as payment and burns the fees on those deals.
    */
   platformToken: { address: Address | null; symbol: string; montraUrl: string | null; discountMin: string | null };
+  /** whole platform tokens a maker must hold to see the private room (PRIVATE_ROOM_MIN); null = the room is off */
+  privateRoomMin: string | null;
   /** the fee vault (BuyBurnVault) and the timelock that owns it, when deployed */
   feeVault: Address | null;
   timelock: Address | null;
@@ -137,6 +139,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       kntq: BigInt(env.RELAYER_MIN_FEE_KNTQ ?? "2000000000000000000"), // 2 KNTQ
     },
     platformToken: parsePlatformToken(env),
+    // the private room asks the same holding as the fee discount unless PRIVATE_ROOM_MIN says otherwise; 0 turns it off
+    privateRoomMin: ((v) => (v && /^\d+$/.test(v) && v !== "0" ? v : null))((env.PRIVATE_ROOM_MIN ?? env.PLATFORM_TOKEN_DISCOUNT_MIN ?? "1000000").replace(/[,_\s]/g, "")),
     feeVault: addr(env.FEE_VAULT_ADDRESS),
     timelock: addr(env.TIMELOCK_ADDRESS),
     send: {

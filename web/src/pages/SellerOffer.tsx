@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { api, withRetry, type Rfq } from "../lib/api.ts";
+import { api, ApiError, withRetry, type Rfq } from "../lib/api.ts";
+import { RoomGate } from "../ui/PrivateRoom.tsx";
 import { chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
 import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, seal, sideOf, unb64, type Offer } from "../lib/sealed.ts";
@@ -19,6 +20,9 @@ export function SellerOffer({ id }: { id: string }) {
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  // a private-room request opened without a pass: the room's sentence, and a reload once inside
+  const [gate, setGate] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   // Veil delivery only works for tokens with EIP-2612 permits; null = not known yet
   const [ghostOk, setGhostOk] = useState<boolean | null>(null);
 
@@ -47,8 +51,8 @@ export function SellerOffer({ id }: { id: string }) {
         setPay(p);
         void ghostSupported(r.token, r.chainId).then(setGhostOk);
       })
-      .catch((e) => setLoadErr(`${e.message} Refresh the page to try again.`));
-  }, [id]);
+      .catch((e) => (e instanceof ApiError && e.code === "private" ? setGate(e.message) : setLoadErr(`${e.message} Refresh the page to try again.`)));
+  }, [id, reload]);
 
   const connect = useAction(async () => {
     const { account } = await connectWallet(rfq?.chainId);
@@ -107,6 +111,16 @@ export function SellerOffer({ id }: { id: string }) {
     navigate(link);
   });
 
+  if (gate)
+    return (
+      <RoomGate
+        message={gate}
+        onEntered={() => {
+          setGate(null);
+          setReload((n) => n + 1);
+        }}
+      />
+    );
   if (loadErr) return <p className="err">{loadErr}</p>;
   if (!rfq || !tok || !pay) return <p className="muted">Loading…</p>;
   // veil delivery needs a deal paid in HYPE or KNTQ, and a token with gasless approvals

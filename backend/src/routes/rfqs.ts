@@ -17,7 +17,19 @@ const MAX_QUOTES_PER_RFQ = 100;
 const MAX_CIPHERTEXT_B64 = 4096;
 
 export function rfqRoutes(app: Hono, x: Ctx) {
-  const { cfg, db, now, rfq, quoteCount, escrowOf, fillsOf, activity, pub, payTokenFor, tokenMeta, cardHost, receiptFor, isHash, ensureVsDex, desks, primary, deskOf } = x;
+  const { cfg, db, now, rfq, quoteCount, escrowOf, fillsOf, pub, payTokenFor, tokenMeta, cardHost, receiptFor, isHash, ensureVsDex, desks, primary, deskOf, room, roomPass } = x;
+  /** Public activity, except for private-room postings: the feed and the live notices never show them. */
+  const activity = {
+    add: (e: Parameters<typeof x.activity.add>[0]) => {
+      const r = rfq(e.rfqId);
+      if (!r?.private) x.activity.add(e);
+    },
+  };
+  /** May this request see a private-room posting? Its poster (manage token) or a maker with a room pass. */
+  const mayView = (c: Parameters<typeof roomPass>[0], r: { private?: number; manage_hash: string }) =>
+    !r.private || roomPass(c) !== null || tokenMatches(bearer(c), r.manage_hash);
+  const roomGate = (c: Parameters<typeof roomPass>[0]) =>
+    c.json({ error: "private", message: `This request is in the private room: makers holding at least ${room.info().minHolding} ${cfg.platformToken.symbol} can see and quote it.`, room: room.info() }, 403);
   // ─────────────────────────── RFQs (buyer bids) ───────────────────────────
 
   const CreateRfq = z
@@ -34,6 +46,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       allowPartial: z.boolean().optional(),
       /** the desk's chain to trade on (desks.ts): Elysium by default, or HyperEVM (999) for tokenized stocks */
       chainId: z.number().int().positive().optional(),
+      /** the private room: only makers holding enough of the platform token see it */
+      private: z.boolean().optional(),
     })
     .refine((v) => v.amount || (v.side === "buy" && v.sizeUsd), "give amount (token base units); buy bids may give sizeUsd instead");
 
@@ -44,12 +58,13 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     const payToken = payTokenFor(body.payToken, desk);
     // the escrow refuses deals where the token is paid for in itself (e.g. KNTQ for KNTQ)
     if (getAddress(body.token) === payToken) throw new BadRequest("Pick a different payment currency than the token you're trading.");
+    if (body.private && !room.enabled) throw new BadRequest("the private room isn't open on this desk");
     const id = newId();
     const manageToken = newToken();
     const t = now();
     db.prepare(
-      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id, private)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       body.side,
@@ -65,6 +80,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       body.allowPartial ? 1 : 0,
       // the primary desk's postings keep chain_id null, as every posting made before HyperEVM has it
       desk === primary ? null : desk.chainId,
+      body.private ? 1 : 0,
     );
     activity.add({ kind: "posted", ref: id, rfqId: id, side: body.side, token: getAddress(body.token), payToken, amount: body.amount ?? null, sizeUsd: body.sizeUsd ?? null, at: t });
     // The manage token is shown once. The share link carries no secret: the other side only needs the id.
@@ -76,6 +92,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     const token = c.req.query("token");
     const side = c.req.query("side");
     const where = ["status = 'open'", "expires_at > ?"];
+    // private-room postings only for a maker with a room pass
+    if (!roomPass(c)) where.push("private = 0");
     const args: (string | number)[] = [now()];
     if (token && isAddress(token)) {
       where.push("token = ?");
@@ -95,13 +113,26 @@ export function rfqRoutes(app: Hono, x: Ctx) {
   app.get("/rfqs/:id", (c) => {
     const r = rfq(c.req.param("id"));
     if (!r) return c.json({ error: "not found" }, 404);
+    if (!mayView(c, r)) return roomGate(c);
     return c.json(pub(r));
+  });
+
+  /** A maker signs once for a room pass (room.ts): the desk checks the signature and their holding. */
+  app.post("/room/pass", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    try {
+      return c.json(await room.issue(body ?? {}));
+    } catch (e) {
+      const err = e as Error & { status?: 400 | 403 };
+      return c.json({ error: err.message, room: room.info() }, err.status ?? 400);
+    }
   });
 
   /** A 1200x630 share card for an open block: side, size, token, pay token, answers, time left. Never a price. */
   app.get("/rfqs/:id/card.png", async (c) => {
     const r = rfq(c.req.param("id"));
-    if (!r) return c.json({ error: "not found" }, 404);
+    // a private-room posting has no public card
+    if (!r || r.private) return c.json({ error: "not found" }, 404);
     const p = pub(r) as { side?: "buy" | "sell"; quoteCount: number; status: string };
     const chain = deskOf(r).chainId;
     const [tok, pm] = await Promise.all([tokenMeta(getAddress(r.token), chain), tokenMeta(getAddress(r.pay_token), chain)]);
@@ -151,6 +182,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
   app.post("/rfqs/:id/quotes", async (c) => {
     const r = rfq(c.req.param("id"));
     if (!r) return c.json({ error: "not found" }, 404);
+    if (r.private && !roomPass(c)) return roomGate(c);
     if (r.status !== "open" || r.expires_at <= now()) return c.json({ error: "rfq is closed" }, 409);
     if (quoteCount(r.id) >= MAX_QUOTES_PER_RFQ) return c.json({ error: "too many quotes on this rfq" }, 409);
     const body = CreateQuote.parse(await c.req.json());

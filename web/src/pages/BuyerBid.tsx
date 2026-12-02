@@ -51,7 +51,7 @@ export function BuyerBid({ id }: { id: string }) {
   const [payout, setPayout] = useState("");
 
   useEffect(() => {
-    withRetry(() => api.getRfq(id), setErr)
+    withRetry(() => api.getRfq(id, token), setErr)
       .then(async (r) => {
         setErr(null);
         setRfq(r);

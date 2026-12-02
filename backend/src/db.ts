@@ -30,6 +30,8 @@ export interface RfqRow {
   partial?: number;
   /** the escrow the first deal settles on (null: made before this was recorded, i.e. the legacy escrow) */
   escrow?: string | null;
+  /** 1 = in the private room: only makers with a room pass see and quote it (room.ts) */
+  private?: number;
 }
 
 export interface QuoteRow {
@@ -96,6 +98,8 @@ export function openDb(path: string): DatabaseSync {
   if (!cols.some((c) => c.name === "escrow")) db.exec("ALTER TABLE rfqs ADD COLUMN escrow TEXT");
   // the chain the posting was made for; null (every posting before HyperEVM) is the primary desk's
   if (!cols.some((c) => c.name === "chain_id")) db.exec("ALTER TABLE rfqs ADD COLUMN chain_id INTEGER");
+  // private-room postings (room.ts); every earlier posting is public
+  if (!cols.some((c) => c.name === "private")) db.exec("ALTER TABLE rfqs ADD COLUMN private INTEGER NOT NULL DEFAULT 0");
   const qcols = db.prepare("PRAGMA table_info(quotes)").all() as { name: string }[];
   for (const col of ["deal_id", "terms_json", "settle_tx", "escrow"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
   // receipts, settlement reports and stats look deals up by id

@@ -10,7 +10,7 @@ export function useMiddleware(app: Hono, x: Ctx) {
   const { now } = x;
   // Open CORS is safe here: there are no cookies or ambient credentials, every privileged
   // call carries its own bearer capability. It lets the SDK run on any site.
-  app.use("*", cors({ origin: "*", allowHeaders: ["content-type", "authorization"], maxAge: 600 }));
+  app.use("*", cors({ origin: "*", allowHeaders: ["content-type", "authorization", "x-room-pass"], maxAge: 600 }));
 
   // Requests are capped in size before anything parses them (the largest valid body, a sealed
   // answer, is well under this).

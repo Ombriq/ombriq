@@ -9,7 +9,7 @@ import { createLogos } from "../logos.ts";
 export function marketRoutes(app: Hono, x: Ctx) {
   const { db, now, markets, refQuote, quotePrices, trending, launchPrices } = x;
   const openByToken = db.prepare(
-    "SELECT token, side, COUNT(*) AS n FROM rfqs WHERE status = 'open' AND expires_at > ? GROUP BY token, side",
+    "SELECT token, side, COUNT(*) AS n FROM rfqs WHERE status = 'open' AND expires_at > ? AND private = 0 GROUP BY token, side",
   );
   const deskCounts = () => {
     const out = new Map<string, { buy: number; sell: number }>();

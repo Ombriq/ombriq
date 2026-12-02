@@ -50,6 +50,8 @@ interface ServerConfig {
   payTokens?: { symbol: string; address: Address; decimals: number; feeBps?: number; feeBurned?: boolean }[];
   kntq: Address | null;
   relayer: { enabled: boolean; address: Address | null; minFee: { hype: string; kntq: string } };
+  /** the private room: requests only makers holding this much of the platform token see */
+  privateRoom?: { enabled: boolean; token: Address | null; minHolding: string | null };
 }
 
 /** One of the desk's chains as /health lists it. */
@@ -67,6 +69,8 @@ interface DeskView {
 interface Rfq {
   /** the desk's chain the posting was made for */
   chainId?: number;
+  /** in the private room: only makers with a room pass see it */
+  private?: boolean;
   partial?: boolean;
   filled?: number;
   filledAmount?: string | null;
@@ -240,6 +244,9 @@ export class OtcAgent {
   private pcs = new Map<number, PublicClient>();
   private fetch: typeof fetch;
   private store: StateStore;
+  /** a pass to the private room (room.ts) while it lasts, and when entering last failed (not tried again for an hour) */
+  private room: { pass: string; expiresAt: number } | null = null;
+  private roomFailedAt = 0;
 
   constructor(opts: AgentOptions) {
     this.opts = opts;
@@ -258,13 +265,27 @@ export class OtcAgent {
   }
 
   private async api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+    // a posting of this agent's own is read with its manage token (that also opens its private-room postings)
+    const own = method === "GET" && !token ? /^\/rfqs\/([\w-]+)$/.exec(path)?.[1] : undefined;
+    if (own) token = this.loadState().bids[own]?.manageToken;
+    // a maker with a key lists the private room too, when it holds enough of the platform token
+    if (method === "GET" && path.startsWith("/rfqs") && !token) await this.enterRoom().catch(() => null);
     const send = () =>
       this.fetch(trimEnd(this.opts.apiUrl, "/") + safePath(path), {
         method,
-        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...(this.roomPass() ? { "x-room-pass": this.roomPass()! } : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     let res = await send();
+    // a private-room posting: get a pass with this agent's key (if it holds enough), then ask once more
+    if (res.status === 403 && !this.roomPass() && this.opts.privateKey) {
+      const j = (await res.clone().json().catch(() => ({}))) as { error?: string };
+      if (j.error === "private" && (await this.enterRoom(true).catch(() => null))) res = await send();
+    }
     // Rate limited: the server refused before doing anything, so waiting and resending is safe. It says how long
     // to wait (Retry-After); a busy maker answering many blocks waits instead of failing. At most 3 tries, ~70 s.
     for (let i = 0; res.status === 429 && i < 3; i++) {
@@ -279,6 +300,40 @@ export class OtcAgent {
       throw new Error(`${json.error ?? `HTTP ${res.status}`}${extra}`);
     }
     return json as T;
+  }
+
+  /** The current room pass, while it has at least a minute left. */
+  private roomPass(): string | null {
+    return this.room && this.room.expiresAt - 60 > Date.now() / 1000 ? this.room.pass : null;
+  }
+
+  /**
+   * Enter the private room: sign the room message with this agent's key and get a pass, if the desk runs the room
+   * and this wallet holds enough of the platform token. Returns the pass, or null (no key, no room, too little held).
+   * Without `force`, a failure isn't tried again for an hour; with it, the reason is thrown.
+   */
+  async enterRoom(force = false): Promise<string | null> {
+    if (this.roomPass()) return this.roomPass();
+    if (!this.opts.privateKey) return null;
+    if (!force && Date.now() - this.roomFailedAt < 3_600_000) return null;
+    const cfg = await this.config();
+    if (!cfg.privateRoom?.enabled) return null;
+    const account = privateKeyToAccount(this.opts.privateKey);
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const message = `Ombriq private room\nWallet: ${account.address}\nIssued: ${issuedAt}`;
+    const res = await this.fetch(trimEnd(this.opts.apiUrl, "/") + "/room/pass", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: account.address, issuedAt, signature: await account.signMessage({ message }) }),
+    });
+    const j = (await res.json().catch(() => ({}))) as { pass?: string; expiresAt?: number; error?: string };
+    if (!res.ok || !j.pass || !j.expiresAt) {
+      this.roomFailedAt = Date.now();
+      if (force) throw new Error(j.error ?? `couldn't enter the private room (HTTP ${res.status})`);
+      return null;
+    }
+    this.room = { pass: j.pass, expiresAt: j.expiresAt };
+    return j.pass;
   }
 
   async config(): Promise<ServerConfig> {
@@ -428,6 +483,7 @@ export class OtcAgent {
           offers: r.quoteCount,
           secondsLeft: r.expiresAt - now,
           note: r.note,
+          private: !!r.private,
         };
       }),
     );
@@ -437,7 +493,7 @@ export class OtcAgent {
 
   private async post(
     side: "buy" | "sell",
-    a: { token: string; amount?: string; sizeUsd?: number; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey },
+    a: { token: string; amount?: string; sizeUsd?: number; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey; private?: boolean },
   ) {
     const cfg = await this.config();
     const chainId = await this.deskId(a.chain);
@@ -459,6 +515,7 @@ export class OtcAgent {
       note: a.note,
       allowPartial: a.allowPartial || undefined,
       chainId: onPrimary ? undefined : chainId,
+      private: a.private || undefined,
     });
     const s = this.loadState();
     s.bids[res.id] = { manageToken: res.manageToken, boxSecret: b64(keys.secretKey), createdAt: Date.now(), side };
@@ -478,12 +535,12 @@ export class OtcAgent {
 
   /** Buyer posts first: sellers answer with encrypted quotes. */
   /** Size by token amount, or by USD (sellers then say how many tokens they offer). */
-  createBid(a: { token: string; amount?: string; sizeUsd?: number; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey }) {
+  createBid(a: { token: string; amount?: string; sizeUsd?: number; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey; private?: boolean }) {
     return this.post("buy", a);
   }
 
   /** Seller posts first ("sell privately"): buyers answer with encrypted quotes. */
-  createListing(a: { token: string; amount: string; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey }) {
+  createListing(a: { token: string; amount: string; payWith: PayWith; replyMinutes: number; note?: string; allowPartial?: boolean; chain?: DeskKey; private?: boolean }) {
     return this.post("sell", a);
   }
 

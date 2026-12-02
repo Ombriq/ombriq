@@ -42,6 +42,8 @@ export function systemRoutes(app: Hono, x: Ctx) {
         ...(burnPay ? [{ symbol: sym, address: burnPay, decimals: 18, feeBps: 150, feeBurned: true }] : []),
       ],
       relayer: relayer.info(),
+      /** the private room: requests only makers holding this much of the platform token see (POST /room/pass) */
+      privateRoom: x.room.info(),
       /**
        * Every chain this desk trades on (Elysium first): its escrow, pay tokens and fees, veil-delivery relayer and
        * explorer. A posting carries its chainId; its deals settle on that chain's escrow.
