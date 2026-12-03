@@ -809,3 +809,24 @@ button.pay-ic {
   gap: 12px;
   justify-items: start;
 }
+
+/* token picker: a token from someone's request, not on the desk's list */
+.tp-unlisted {
+  color: var(--rm-amber);
+}
+/* the new-request panel on /app reuses the desk's token button */
+.sheet .dk-token {
+  padding: 10px 14px 10px 10px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.sheet .dk-token .nm b {
+  font-size: 1.1rem;
+}
+.sheet .dk-token .dk-ph {
+  width: 32px;
+  height: 32px;
+}
+.sheet .dk-quick {
+  margin-top: 8px;
+}

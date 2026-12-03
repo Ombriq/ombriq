@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAddress, isAddress, parseUnits } from "viem";
+import { getAddress, parseUnits, type Address } from "viem";
 import { api } from "../lib/api.ts";
 import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { newBoxKeys, toUrl } from "../lib/sealed.ts";
@@ -8,6 +8,8 @@ import { Err, navigate, useAction } from "../lib/ui.tsx";
 import { TokenAvatar } from "./Terminal.tsx";
 import { PAY_TITLE, payLabel, payLogo, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { toast } from "../lib/toast.tsx";
+import { allMarkets } from "../lib/tokens.ts";
+import { TokenPicker } from "../ui/TokenPicker.tsx";
 
 const WINDOWS = [
   { label: "15m", s: 900 },
@@ -16,38 +18,34 @@ const WINDOWS = [
   { label: "24h", s: 86400 },
 ];
 
-function useToken(addr: string) {
-  const [info, setInfo] = useState<TokenInfo | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    setInfo(null);
-    setErr(null);
-    if (!isAddress(addr)) return;
-    tokenInfo(getAddress(addr)).then(setInfo, (e) => setErr(e?.message ?? "Couldn't read this token on Elysium."));
-  }, [addr]);
-  return { info, err };
-}
-
 /** Slide-over panel: post a buy bid or a sell listing. */
 export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"; onClose: () => void }) {
   const [side, setSide] = useState<"buy" | "sell">(initialSide);
-  const [token, setToken] = useState("");
+  // the desk's listed tokens, one click away; anything else through the picker (search, or paste a contract)
+  const known = allMarkets();
+  const [info, setInfo] = useState<TokenInfo | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [pickErr, setPickErr] = useState<string | null>(null);
+  const pickKnown = (a: Address) => {
+    setPickErr(null);
+    tokenInfo(getAddress(a)).then(setInfo, () => setPickErr("Couldn't read this token from Elysium. Try again in a moment."));
+  };
   const [amount, setAmount] = useState("");
   const [pay, setPay] = useState<PaySymbol>("HYPE");
   const [win, setWin] = useState(3600);
   const [note, setNote] = useState("");
-  const { info, err: tokenErr } = useToken(token.trim());
   const payOpts = usePayOptions(["HYPE", "KNTQ"], info?.address);
   useKeepPayValid(pay, payOpts.options, setPay);
 
   useEffect(() => {
+    if (picking) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, picking]);
 
   const submit = useAction(async () => {
-    if (!info) throw new Error("Enter a valid token address first.");
+    if (!info) throw new Error("Choose a token first.");
     const base = parseUnits(amount.replace(/[,\s]/g, ""), info.decimals);
     if (base <= 0n) throw new Error("Size must be above zero.");
     const keys = newBoxKeys();
@@ -96,19 +94,28 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
           </button>
         </div>
 
-        <label className="field">
+        <div className="field">
           <span>Token</span>
-          <div className="token-input">
-            {info ? <TokenAvatar address={info.address} symbol={info.symbol} size={28} /> : <span className="token-ph" />}
-            <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="0x… contract on Elysium" spellCheck={false} required />
+          <button type="button" className={`dk-token ${info ? "is-set" : ""}`} onClick={() => setPicking(true)} aria-haspopup="dialog">
+            {info ? <TokenAvatar address={info.address} symbol={info.symbol} size={32} /> : <span className="dk-ph" />}
+            <span className="nm">
+              <b>{info ? info.symbol : "Choose a token"}</b>
+              <span>{info ? `${info.name} · ${info.address.slice(0, 6)}…${info.address.slice(-4)}` : "Pick one below, search, or paste any contract on Elysium"}</span>
+            </span>
+            <span className="chev" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          <div className="dk-quick" aria-label="Popular">
+            {known.slice(0, 6).map((m) => (
+              <button key={m.address} type="button" className={info?.address.toLowerCase() === m.address.toLowerCase() ? "is-on" : ""} onClick={() => pickKnown(m.address)}>
+                <TokenAvatar address={m.address} symbol={m.symbol} size={18} />
+                {m.symbol}
+              </button>
+            ))}
           </div>
-          {info && (
-            <small className="ok">
-              {info.symbol} · {info.name}
-            </small>
-          )}
-          {tokenErr && <small className="err">{tokenErr}</small>}
-        </label>
+          {pickErr && <small className="err">{pickErr}</small>}
+        </div>
 
         <label className="field">
           <span>Size {info && <em>{info.symbol}</em>}</span>
@@ -159,6 +166,17 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
           {submit.busy ? "Encrypting…" : side === "buy" ? "Open the buy request" : "Open the sell request"}
         </button>
       </form>
+      {/* outside the form: the picker's buttons must not submit it */}
+      {picking && (
+        <TokenPicker
+          known={known}
+          onClose={() => setPicking(false)}
+          onPick={(t) => {
+            setInfo(t);
+            setPicking(false);
+          }}
+        />
+      )}
     </div>
   );
 }

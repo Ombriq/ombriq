@@ -6,7 +6,9 @@ import { Link, navigate, short } from "../lib/ui.tsx";
 
 /** The pages people trade on, in the bar; everything else under More. */
 const MAIN: { to: string; label: string; match?: RegExp }[] = [
-  { to: "/otc", label: "OTC", match: /^\/(otc(?!\/stocks)|app|bid|rfq|offer)/ },
+  { to: "/otc", label: "OTC", match: /^\/(otc(?!\/stocks)|bid)/ },
+  // the live list of open requests, and the maker pages opened from it
+  { to: "/app", label: "Requests", match: /^\/(app|rfq|offer)/ },
   { to: "/stocks", label: "Stocks", match: /^\/(stocks|otc\/stocks)/ },
   { to: "/markets", label: "Markets", match: /^\/(markets|trade)/ },
   { to: "/swap", label: "Swap" },
