@@ -216,6 +216,10 @@ const forwarderKey = process.env.FEE_FORWARDER_KEY?.trim();
 if (forwarderKey && process.env.FEE_FORWARD !== "0") {
   if (!/^0x[0-9a-fA-F]{64}$/.test(forwarderKey)) console.error("FEE_FORWARDER_KEY is not a 64-hex-character private key; fee forwarding is OFF");
   else if (!cfg.feeVault) console.error("fee forwarding is OFF: no FEE_VAULT_ADDRESS to send to");
+  // the relayer's own HYPE would be swept into the burn, and the two would race each other's nonces
+  else if (cfg.relayerKey && privateKeyToAccount(cfg.relayerKey).address === privateKeyToAccount(forwarderKey as `0x${string}`).address) {
+    console.error("fee forwarding is OFF: FEE_FORWARDER_KEY is the relayer's key; give the fee wallet a key of its own");
+  }
   else {
     const { address, deps } = feeForwardDeps(cfg, forwarderKey as `0x${string}`, publicClient, cfg.feeVault, heDesk?.rpcUrl);
     if (!heDesk?.feeVault || heDesk.feeVault.toLowerCase() !== address.toLowerCase()) {

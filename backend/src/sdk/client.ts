@@ -281,10 +281,14 @@ export class OtcAgent {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     let res = await send();
-    // a private-room posting: get a pass with this agent's key (if it holds enough), then ask once more
-    if (res.status === 403 && !this.roomPass() && this.opts.privateKey) {
+    // a private-room posting: get a pass with this agent's key (if it holds enough), then ask once more. A pass the
+    // desk no longer takes (it restarted with a new secret, or the holding fell) is dropped and asked for again.
+    if (res.status === 403 && this.opts.privateKey) {
       const j = (await res.clone().json().catch(() => ({}))) as { error?: string };
-      if (j.error === "private" && (await this.enterRoom(true).catch(() => null))) res = await send();
+      if (j.error === "private") {
+        this.room = null;
+        if (await this.enterRoom(true).catch(() => null)) res = await send();
+      }
     }
     // Rate limited: the server refused before doing anything, so waiting and resending is safe. It says how long
     // to wait (Retry-After); a busy maker answering many blocks waits instead of failing. At most 3 tries, ~70 s.

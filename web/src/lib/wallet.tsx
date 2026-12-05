@@ -162,8 +162,25 @@ export async function connectWithKit(chainId?: number) {
   const want = chainId ?? cfg.chainId;
   await settled(config);
   if (getAccount(config).status !== "connected") await connectViaModal(config);
-  if (getAccount(config).chainId !== want) await switchChain(config, { chainId: want } as never);
+  // Ask the wallet itself which chain it's on: wagmi's own record goes stale when the wallet switches without
+  // telling it (the stocks desk on HyperEVM, or a switch made in the wallet), and then every signature fails with
+  // "the current chain of the connector does not match the connection's chain".
+  const onChain = async () => {
+    const acc = getAccount(config);
+    const real = acc.connector ? await acc.connector.getChainId().catch(() => acc.chainId) : acc.chainId;
+    return real === want && acc.chainId === want;
+  };
+  if (!(await onChain())) await switchChain(config, { chainId: want } as never);
   // the config holds two chains (Elysium and HyperEVM); the client is on the one asked for
-  const wallet = (await getWalletClient(config, { chainId: want } as never)) as unknown as WalletClient<Transport, Chain, Account>;
+  const client = () => getWalletClient(config, { chainId: want } as never) as unknown as Promise<WalletClient<Transport, Chain, Account>>;
+  let wallet: WalletClient<Transport, Chain, Account>;
+  try {
+    wallet = await client();
+  } catch (e) {
+    // still out of step (a wallet that switched again meanwhile): switch once more and retry once
+    if ((e as Error)?.name !== "ConnectorChainMismatchError") throw e;
+    await switchChain(config, { chainId: want } as never);
+    wallet = await client();
+  }
   return { wallet, account: getAddress(wallet.account.address) as Address };
 }

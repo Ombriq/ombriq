@@ -15,21 +15,31 @@ export function Receipt({ tx }: { tx: Hex }) {
   const [err, setErr] = useState<string | null>(null);
   const [tok, setTok] = useState<TokenInfo | null>(null);
   const [pay, setPay] = useState<TokenInfo | null>(null);
-  // ?chain=999: a deal settled on the HyperEVM stocks desk (Elysium otherwise)
-  const chainId = new URLSearchParams(window.location.search).get("chain") === String(HYPEREVM_ID) ? HYPEREVM_ID : undefined;
+  // ?chain=999: a deal settled on the HyperEVM stocks desk (Elysium otherwise). A link without it (a toast, the
+  // referrals list) that isn't an Elysium settlement is tried on HyperEVM before giving up.
+  const asked = new URLSearchParams(window.location.search).get("chain") === String(HYPEREVM_ID) ? HYPEREVM_ID : undefined;
+  const [chainId, setChainId] = useState<number | undefined>(asked);
   const EXPLORER = explorerOf(chainId);
 
   useEffect(() => {
-    api.receipt(tx, chainId).then(
-      async (rec) => {
+    let alive = true;
+    const load = (c: number | undefined) => api.receipt(tx, c).then((rec) => ({ rec, c }));
+    (asked ? load(asked) : load(undefined).catch((e) => load(HYPEREVM_ID).catch(() => Promise.reject(e)))).then(
+      async ({ rec, c }) => {
+        if (!alive) return;
+        setChainId(c);
         setR(rec);
-        const [t, p] = await Promise.all([tokenInfo(getAddress(rec.terms.token), chainId), tokenInfo(getAddress(rec.terms.payToken), chainId)]);
+        const [t, p] = await Promise.all([tokenInfo(getAddress(rec.terms.token), c), tokenInfo(getAddress(rec.terms.payToken), c)]);
+        if (!alive) return;
         setTok(t);
         setPay(p);
       },
-      (e) => setErr(e.message),
+      (e) => alive && setErr(e.message),
     );
-  }, [tx, chainId]);
+    return () => {
+      alive = false;
+    };
+  }, [tx, asked]);
 
   if (err) return <div className="narrow"><p className="err">This isn't a settled Ombriq deal: {err}</p></div>;
   if (!r || !tok || !pay) return <div className="narrow"><p className="muted">Reading the settlement from {chainName(chainId)}…</p></div>;

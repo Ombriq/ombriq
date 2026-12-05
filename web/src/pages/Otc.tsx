@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarket } from "../lib/market.ts";
 import { HYPEREVM_PAY, payLabel, payLogo, payTitle, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { DexImpact } from "./DexImpact.tsx";
@@ -319,7 +319,12 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
     navigate(link);
   });
 
-  const pickKnown = (a: Address) => tokenInfo(getAddress(a), chainId).then(setToken, () => {});
+  // only the last click counts: two quick clicks can resolve out of order
+  const pickSeq = useRef(0);
+  const pickKnown = (a: Address) => {
+    const n = ++pickSeq.current;
+    tokenInfo(getAddress(a), chainId).then((t) => n === pickSeq.current && setToken(t), () => {});
+  };
   const quick = known.slice(0, 9);
   const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 0 : 2 })}`;
   const sizeText = side === "buy" ? (usdNum > 0 ? money(usdNum) : null) : amtNum > 0 ? `${amtNum.toLocaleString("en-US")} ${token?.symbol ?? ""}` : null;
@@ -515,6 +520,7 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
           known={known}
           onClose={() => setPicking(false)}
           onPick={(t) => {
+            pickSeq.current++;
             setToken(t);
             setPicking(false);
           }}

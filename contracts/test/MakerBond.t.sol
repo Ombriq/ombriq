@@ -100,7 +100,9 @@ contract MakerBondTest is Test {
         MakerBond.Commitment memory c = _commit(t, 0, 1_000_000e18);
         vm.prank(buyer);
         esc.depositPayment(t);
-        bytes32 id = bond.register(t, c, _sign(c, makerPk));
+        bytes memory sg = _sign(c, makerPk);
+        vm.prank(buyer);
+        bytes32 id = bond.register(t, c, sg);
         vm.prank(maker);
         esc.depositTokens(t); // settles
         vm.warp(t.deadline + 1);
@@ -114,7 +116,9 @@ contract MakerBondTest is Test {
         MakerBond.Commitment memory c = _commit(t, 0, 1_000_000e18);
         vm.prank(buyer);
         esc.depositPayment(t);
-        bytes32 id = bond.register(t, c, _sign(c, makerPk));
+        bytes memory sg = _sign(c, makerPk);
+        vm.prank(buyer);
+        bytes32 id = bond.register(t, c, sg);
 
         vm.expectRevert(MakerBond.NotYet.selector);
         bond.slash(id);
@@ -148,23 +152,123 @@ contract MakerBondTest is Test {
         MakerBond.Commitment memory c = _commit(t, 1, 200_000e18);
         vm.prank(seller);
         esc.depositTokens(t);
-        bytes32 id = bond.register(t, c, _sign(c, makerPk));
+        bytes memory sg = _sign(c, makerPk);
+        vm.prank(seller);
+        bytes32 id = bond.register(t, c, sg);
         vm.warp(t.deadline);
         bond.slash(id);
         assertEq(ombr.balanceOf(sellerPayout), 100_000e18);
         assertEq(ombr.balanceOf(DEAD), 100_000e18);
     }
 
-    function test_slashTakesOnlyWhatIsBonded() public {
+    function test_register_refusesAStakeTheBondDoesntCover() public {
         OtcEscrow.Terms memory t = _sellTerms(bytes32(uint256(4)));
         MakerBond.Commitment memory c = _commit(t, 0, 9_000_000e18); // more than the 5M bonded
         vm.prank(buyer);
         esc.depositPayment(t);
-        bytes32 id = bond.register(t, c, _sign(c, makerPk));
+        bytes memory sig = _sign(c, makerPk);
+        vm.prank(buyer);
+        vm.expectRevert(MakerBond.Underbonded.selector);
+        bond.register(t, c, sig);
+
+        // and stakes add up: two 3M deals don't both fit in a 5M bond
+        OtcEscrow.Terms memory a = _sellTerms(bytes32(uint256(40)));
+        OtcEscrow.Terms memory b = _sellTerms(bytes32(uint256(41)));
+        MakerBond.Commitment memory ca = _commit(a, 0, 3_000_000e18);
+        MakerBond.Commitment memory cb = _commit(b, 0, 3_000_000e18);
+        cb.quoteKey = keccak256("quote-2");
+        bytes memory sa = _sign(ca, makerPk);
+        bytes memory sb = _sign(cb, makerPk);
+        vm.startPrank(buyer);
+        esc.depositPayment(a);
+        esc.depositPayment(b);
+        bond.register(a, ca, sa);
+        vm.expectRevert(MakerBond.Underbonded.selector);
+        bond.register(b, cb, sb);
+        vm.stopPrank();
+        assertEq(bond.atRisk(maker), 3_000_000e18);
+    }
+
+    // ───────────────────────── the two attacks the review found ─────────────────────────
+
+    function test_makerCantWithdrawTheStakeAtTheDeadlineBeforeTheSlash() public {
+        // the maker asks to withdraw everything long before, then never delivers
+        vm.prank(maker);
+        bond.requestWithdraw(5_000_000e18);
+        vm.warp(block.timestamp + 10 days);
+        OtcEscrow.Terms memory t = _sellTerms(bytes32(uint256(50)));
+        MakerBond.Commitment memory c = _commit(t, 0, 2_000_000e18);
+        vm.prank(buyer);
+        esc.depositPayment(t);
+        bytes memory sig = _sign(c, makerPk);
+        vm.prank(buyer);
+        bytes32 id = bond.register(t, c, sig);
+
+        // first block at the deadline: the maker withdraws before anyone slashes, but only what isn't at stake
         vm.warp(t.deadline);
+        uint256 before = ombr.balanceOf(maker);
+        vm.prank(maker);
+        bond.withdraw();
+        assertEq(ombr.balanceOf(maker) - before, 3_000_000e18);
+        assertEq(bond.bonded(maker), 2_000_000e18);
+        (uint256 left,) = bond.pending(maker);
+        assertEq(left, 2_000_000e18, "the rest of the request stays pending");
+
+        // the slash still takes the full stake
         bond.slash(id);
+        assertEq(ombr.balanceOf(DEAD), 1_000_000e18);
+        assertEq(ombr.balanceOf(buyer), 1_000_000e18);
         assertEq(bond.bonded(maker), 0);
-        assertEq(ombr.balanceOf(DEAD) + ombr.balanceOf(buyer), 5_000_000e18);
+        assertEq(bond.atRisk(maker), 0);
+    }
+
+    function test_makerCantRegisterTheDealFirstWithACheapCommitment() public {
+        OtcEscrow.Terms memory t = _sellTerms(bytes32(uint256(51)));
+        MakerBond.Commitment memory real = _commit(t, 0, 2_000_000e18);
+        bytes memory realSig = _sign(real, makerPk);
+        vm.prank(buyer);
+        esc.depositPayment(t);
+
+        // the maker sees the deposit and registers the same deal with a 1-wei stake of their own
+        MakerBond.Commitment memory cheap = _commit(t, 0, 1);
+        cheap.quoteKey = keccak256("cheap");
+        cheap.minWindow = 15 minutes;
+        bytes memory cheapSig = _sign(cheap, makerPk);
+        vm.prank(maker);
+        vm.expectRevert(MakerBond.NotYourDeal.selector);
+        bond.register(t, cheap, cheapSig);
+        // nor can anyone else
+        vm.prank(seller);
+        vm.expectRevert(MakerBond.NotYourDeal.selector);
+        bond.register(t, cheap, cheapSig);
+
+        // the buyer's real commitment registers
+        vm.prank(buyer);
+        bond.register(t, real, realSig);
+        assertEq(bond.atRisk(maker), 2_000_000e18);
+    }
+
+    function test_release_freesTheStakeOfASettledDeal() public {
+        OtcEscrow.Terms memory t = _sellTerms(bytes32(uint256(52)));
+        MakerBond.Commitment memory c = _commit(t, 0, 2_000_000e18);
+        vm.prank(buyer);
+        esc.depositPayment(t);
+        bytes memory sig = _sign(c, makerPk);
+        vm.prank(buyer);
+        bytes32 id = bond.register(t, c, sig);
+
+        vm.expectRevert(MakerBond.NotYet.selector);
+        bond.release(id); // not settled yet
+
+        vm.prank(maker);
+        esc.depositTokens(t); // settles
+        bond.release(id);
+        assertEq(bond.atRisk(maker), 0);
+        vm.expectRevert(MakerBond.NotSlashable.selector);
+        bond.release(id); // once only
+        vm.warp(t.deadline);
+        vm.expectRevert(MakerBond.NotSlashable.selector);
+        bond.slash(id);
     }
 
     // ───────────────────────── what registration refuses ─────────────────────────
@@ -251,6 +355,7 @@ contract MakerBondTest is Test {
         esc.depositPayment(a);
         esc.depositPayment(b);
         vm.stopPrank();
+        vm.prank(buyer);
         bond.register(a, c, sig);
         vm.expectRevert(MakerBond.AlreadyRegistered.selector);
         bond.register(b, c, sig);
@@ -284,7 +389,9 @@ contract MakerBondTest is Test {
         MakerBond.Commitment memory c = _commit(t, 0, 2_000_000e18);
         vm.prank(buyer);
         esc.depositPayment(t);
-        bytes32 id = bond.register(t, c, _sign(c, makerPk));
+        bytes memory sg = _sign(c, makerPk);
+        vm.prank(buyer);
+        bytes32 id = bond.register(t, c, sg);
 
         vm.warp(block.timestamp + 2 hours); // the 10-day delay is over, the deal isn't
         vm.prank(maker);

@@ -24,6 +24,8 @@ export interface ForwardPolicy {
   minCoreUsd: number;
   /** HYPE on HyperCore worth bringing back (8 decimals) */
   minCoreHype: bigint;
+  /** HYPE left on HyperCore when bringing it back, in case the move to HyperEVM is charged there (8 decimals) */
+  coreHypeKeep: bigint;
   /** HYPE the wallet keeps on HyperEVM for gas (wei) */
   evmReserve: bigint;
   /** HYPE above the reserve worth bridging to Elysium (wei) */
@@ -40,6 +42,7 @@ export const DEFAULT_FORWARD_POLICY: ForwardPolicy = {
   minUsdc: 20_000_000n, // 20 USDC
   minCoreUsd: 11,
   minCoreHype: 1_000_000n, // 0.01 HYPE
+  coreHypeKeep: 100_000n, // 0.001 HYPE
   evmReserve: 20_000_000_000_000_000n, // 0.02 HYPE
   minBridge: 100_000_000_000_000_000n, // 0.1 HYPE
   elysiumReserve: 2_000_000_000_000_000n, // 0.002 HYPE
@@ -60,7 +63,7 @@ export interface ForwardState {
 export type ForwardStep =
   | { kind: "deposit-usdc"; amount: bigint }
   | { kind: "buy-hype"; usd: number }
-  | { kind: "withdraw-hype" }
+  | { kind: "withdraw-hype"; amount: bigint }
   | { kind: "bridge"; value: bigint }
   | { kind: "to-vault"; value: bigint };
 
@@ -70,7 +73,8 @@ export function nextStep(s: ForwardState, p: ForwardPolicy): ForwardStep | null 
   if (toVault >= p.minToVault) return { kind: "to-vault", value: toVault };
   const bridge = s.evmHype - p.evmReserve;
   if (bridge >= p.minBridge) return { kind: "bridge", value: bridge };
-  if (s.coreHype >= p.minCoreHype) return { kind: "withdraw-hype" };
+  const back = s.coreHype - p.coreHypeKeep;
+  if (back >= p.minCoreHype) return { kind: "withdraw-hype", amount: back };
   const usd = unitsToNumber(s.coreUsdc, 8);
   // a hair under what's there, so rounding never asks for more
   if (usd >= p.minCoreUsd) return { kind: "buy-hype", usd: Math.floor(usd * 0.999 * 100) / 100 };
@@ -83,7 +87,8 @@ export interface ForwardDeps {
   read(): Promise<ForwardState>;
   depositUsdc(amount: bigint): Promise<string>;
   buyHype(usd: number, slippageBps: number): Promise<string>;
-  withdrawHype(): Promise<string>;
+  /** `amount` in HyperCore units (8 decimals) */
+  withdrawHype(amount: bigint): Promise<string>;
   bridge(value: bigint): Promise<string>;
   toVault(value: bigint): Promise<string>;
 }
@@ -104,7 +109,7 @@ export function createFeeForward(deps: ForwardDeps, policy: ForwardPolicy = DEFA
           done.push(`bridged ${next.value} wei to Elysium: ${await deps.bridge(next.value)}`);
           break;
         case "withdraw-hype":
-          done.push(`HYPE from HyperCore to HyperEVM: ${await deps.withdrawHype()}`);
+          done.push(`HYPE from HyperCore to HyperEVM: ${await deps.withdrawHype(next.amount)}`);
           break;
         case "buy-hype":
           done.push(`bought HYPE with $${next.usd} USDC: ${await deps.buyHype(next.usd, policy.slippageBps)}`);
@@ -177,8 +182,8 @@ export function feeForwardDeps(cfg: Config, key: Hex, elysium: PublicClient, vau
         return `${t.fill.totalSz} HYPE at ${t.fill.avgPx}`;
       },
 
-      async withdrawHype() {
-        const r = await trader.withdraw("HYPE", "all");
+      async withdrawHype(amount) {
+        const r = await trader.withdraw("HYPE", amount);
         return `${r.arrived} wei arrived`;
       },
 

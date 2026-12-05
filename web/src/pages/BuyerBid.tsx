@@ -227,7 +227,7 @@ export function BuyerBid({ id }: { id: string }) {
     toast({ tone: "ok", title: "Quote taken", body: "The deal is set. Payment goes in first, then the tokens, and both legs swap atomically.", key: `accept:${res.dealId}` });
     if (rfq.partial) {
       // the posting stays open until fills cover it; refresh what's filled
-      const [r2, f2] = await Promise.all([api.getRfq(id), api.deals(id, token)]);
+      const [r2, f2] = await Promise.all([api.getRfq(id, token), api.deals(id, token)]);
       setRfq(r2);
       setFills(f2);
     } else {

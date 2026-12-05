@@ -23,7 +23,9 @@ describe("fee forwarding plan", () => {
   });
 
   it("brings HyperCore HYPE back before buying more", () => {
-    assert.deepEqual(at({ coreHype: P.minCoreHype, coreUsdc: 50n * 10n ** 8n }), { kind: "withdraw-hype" });
+    const core = P.minCoreHype + P.coreHypeKeep;
+    assert.deepEqual(at({ coreHype: core, coreUsdc: 50n * 10n ** 8n }), { kind: "withdraw-hype", amount: P.minCoreHype });
+    assert.equal(at({ coreHype: core - 1n }), null, "what would be left is kept, not sent");
   });
 
   it("buys HYPE with HyperCore USDC once it clears the $10 minimum, a hair under the balance", () => {
@@ -54,9 +56,9 @@ function world(start: Partial<ForwardState>) {
       s.coreHype += BigInt(Math.floor((usd / pxHype) * 1e8));
       return "filled";
     },
-    async withdrawHype() {
-      s.evmHype += s.coreHype * 10n ** 10n; // 8 -> 18 decimals
-      s.coreHype = 0n;
+    async withdrawHype(amount) {
+      s.evmHype += amount * 10n ** 10n; // 8 -> 18 decimals
+      s.coreHype -= amount;
       return "arrived";
     },
     async bridge(value) {

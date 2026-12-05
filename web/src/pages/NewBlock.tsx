@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getAddress, parseUnits, type Address } from "viem";
 import { api } from "../lib/api.ts";
 import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
@@ -26,9 +26,15 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
   const [info, setInfo] = useState<TokenInfo | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickErr, setPickErr] = useState<string | null>(null);
+  // only the last click counts: two quick clicks can resolve out of order
+  const pickSeq = useRef(0);
   const pickKnown = (a: Address) => {
+    const n = ++pickSeq.current;
     setPickErr(null);
-    tokenInfo(getAddress(a)).then(setInfo, () => setPickErr("Couldn't read this token from Elysium. Try again in a moment."));
+    tokenInfo(getAddress(a)).then(
+      (t) => n === pickSeq.current && setInfo(t),
+      () => n === pickSeq.current && setPickErr("Couldn't read this token from Elysium. Try again in a moment."),
+    );
   };
   const [amount, setAmount] = useState("");
   const [pay, setPay] = useState<PaySymbol>("HYPE");
@@ -172,6 +178,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
           known={known}
           onClose={() => setPicking(false)}
           onPick={(t) => {
+            pickSeq.current++;
             setInfo(t);
             setPicking(false);
           }}

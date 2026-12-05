@@ -2,6 +2,7 @@
  * What the API's route modules share: the database helpers for postings and answers, token metadata, payment
  * currencies, deal receipts and their "saved vs DEX" snapshots, and the market data sources. Built once per app.
  */
+import { createHmac } from "node:crypto";
 import type { Context } from "hono";
 import { getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import type { Deps } from "../app.ts";
@@ -61,6 +62,13 @@ export function createContext(deps: Deps) {
     balanceOf: (h) => deps.roomBalance!(h),
     verify: (a, m, s) => deps.verifySig!(a, m, s),
     now,
+    // the same secret across restarts, so passes already handed out keep working: ROOM_SECRET when set, else
+    // one derived from the relayer key (one-way, and only for this); random (passes end with the process) without either
+    secret: process.env.ROOM_SECRET?.trim()
+      ? Buffer.from(process.env.ROOM_SECRET.trim())
+      : cfg.relayerKey
+        ? createHmac("sha256", cfg.relayerKey).update("ombriq private room pass v1").digest()
+        : undefined,
   });
   /** the wallet behind this request's room pass (x-room-pass header), or null */
   const roomPass = (c: Context) => room.check(c.req.header("x-room-pass"));

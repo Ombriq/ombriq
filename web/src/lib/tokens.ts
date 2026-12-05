@@ -50,12 +50,12 @@ export const PAY_TOKENS: KnownToken[] = [
  * stocks desk trades. Addresses are each pair's HyperEVM contract as Hyperliquid's spot metadata lists it.
  */
 export const HYPEREVM_STOCKS: KnownToken[] = [
-  { symbol: "wNVDAx", name: "NVIDIA xStock", address: "0xa8ddb5Cd96b5222AFe198316E9A57CAA642850D5", kind: "stock", icon: { img: "/tokens/wnvdax.png", bg: "#0b0d0e" } },
-  { symbol: "wSPYx", name: "S&P 500 xStock", address: "0xE7E553Cd128F0011777323A0b44a7b96EA1CB540", kind: "etf", icon: { img: "/tokens/wspyx.png", bg: "#0b0d0e" } },
-  { symbol: "wQQQx", name: "Nasdaq 100 xStock", address: "0x4C1AE29c159838fC1b224636E28E086EB69101f7", kind: "etf", icon: { img: "/tokens/wqqqx.png", bg: "#0b0d0e" } },
-  { symbol: "EQTSLA", name: "Tesla (EQX)", address: "0x883DAd2Aa97175c0D1569E1de61204ac47b2b8fb", kind: "stock", icon: { img: "/tokens/eqtsla.png", bg: "#0b0d0e" } },
-  { symbol: "EQSPCX", name: "SPCX (EQX)", address: "0xF115FF708A795cD0E06531Dec57ed716138bE8BD", kind: "stock", icon: { img: "/tokens/eqspcx.png", bg: "#0b0d0e" } },
-  { symbol: "EQANT", name: "ANT (EQX)", address: "0x5FC54614BC8bC9ab519fF6Ea8E0Fd56e7859F242", kind: "stock", icon: { img: "/tokens/eqant.png", bg: "#0b0d0e" } },
+  { symbol: "wNVDAx", name: "NVIDIA xStock", address: "0xa8ddb5Cd96b5222AFe198316E9A57CAA642850D5", kind: "stock", icon: { img: "/tokens/wnvdax.png", bg: "#0b0d0e" }, decimals: 18 },
+  { symbol: "wSPYx", name: "S&P 500 xStock", address: "0xE7E553Cd128F0011777323A0b44a7b96EA1CB540", kind: "etf", icon: { img: "/tokens/wspyx.png", bg: "#0b0d0e" }, decimals: 18 },
+  { symbol: "wQQQx", name: "Nasdaq 100 xStock", address: "0x4C1AE29c159838fC1b224636E28E086EB69101f7", kind: "etf", icon: { img: "/tokens/wqqqx.png", bg: "#0b0d0e" }, decimals: 18 },
+  { symbol: "EQTSLA", name: "Tesla (EQX)", address: "0x883DAd2Aa97175c0D1569E1de61204ac47b2b8fb", kind: "stock", icon: { img: "/tokens/eqtsla.png", bg: "#0b0d0e" }, decimals: 8 },
+  { symbol: "EQSPCX", name: "SPCX (EQX)", address: "0xF115FF708A795cD0E06531Dec57ed716138bE8BD", kind: "stock", icon: { img: "/tokens/eqspcx.png", bg: "#0b0d0e" }, decimals: 8 },
+  { symbol: "EQANT", name: "ANT (EQX)", address: "0x5FC54614BC8bC9ab519fF6Ea8E0Fd56e7859F242", kind: "stock", icon: { img: "/tokens/eqant.png", bg: "#0b0d0e" }, decimals: 8 },
 ];
 
 /** The platform token's entry, once the server has reported its address. */

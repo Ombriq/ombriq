@@ -28,8 +28,10 @@ interface IERC1271 {
 ///            the deal settled in that same transaction and there is nothing to slash.
 ///
 ///         One commitment registers one deal only (per maker and quoteKey), so a commitment can't be turned
-///         against the maker twice. A withdrawal waits WITHDRAW_DELAY, and never before the deadline of
-///         the latest deal registered against the maker, so a bond can't leave while it is at stake.
+///         against the maker twice. Only the party left waiting registers, so a maker can't spend their own
+///         commitment first on a cheaper one. The stake of every registered deal is held back from
+///         withdrawals until that deal is slashed, or released once it settled; and a withdrawal also waits
+///         WITHDRAW_DELAY, and never before the deadline of the latest deal registered against the maker.
 /// @dev    No owner, no admin key, no pause, no upgrade. All configuration is immutable.
 contract MakerBond {
     // ───────────────────────────── types ─────────────────────────────
@@ -97,6 +99,8 @@ contract MakerBond {
     mapping(address => Pending) public pending;
     /// @notice A withdrawal can't complete before this: the deadline of the latest deal registered against the maker.
     mapping(address => uint64) public lockedUntil;
+    /// @notice Stake on each maker's registered deals not yet slashed or released: it can't be withdrawn.
+    mapping(address => uint256) public atRisk;
     /// @notice keccak256(maker, quoteKey) => the deal it was registered for.
     mapping(bytes32 => bytes32) public dealOf;
     /// @notice deal id => what is at stake on it.
@@ -111,6 +115,7 @@ contract MakerBond {
     event Withdrawn(address indexed maker, uint256 amount);
     event Registered(bytes32 indexed dealId, address indexed maker, bytes32 quoteKey, address counterparty, uint256 stake, uint64 deadline);
     event Slashed(bytes32 indexed dealId, address indexed maker, uint256 burned, uint256 paid, address counterparty);
+    event Released(bytes32 indexed dealId, address indexed maker, uint256 stake);
 
     // ───────────────────────────── errors ────────────────────────────
 
@@ -126,6 +131,8 @@ contract MakerBond {
     error NotFunded();
     error TooLate();
     error NotSlashable();
+    error NotYourDeal();
+    error Underbonded();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -192,22 +199,27 @@ contract MakerBond {
     }
 
     /// @notice Complete a withdrawal once its delay is over and no registered deal of yours is still running.
+    ///         Only the bond not at stake on a registered deal leaves; the rest of the request stays pending.
     function withdraw() external nonReentrant {
         Pending memory p = pending[msg.sender];
         if (p.amount == 0) revert BadAmount();
         if (block.timestamp < p.unlockAt || block.timestamp < lockedUntil[msg.sender]) revert NotYet();
-        // a slash may have taken part of the bond since the request
-        uint256 amt = p.amount < bonded[msg.sender] ? p.amount : bonded[msg.sender];
-        delete pending[msg.sender];
+        // what isn't at stake (a slash may also have taken part of the bond since the request)
+        uint256 free = bonded[msg.sender] - atRisk[msg.sender];
+        uint256 amt = p.amount < free ? p.amount : free;
+        if (amt == 0) revert NotYet();
+        if (amt == p.amount) delete pending[msg.sender];
+        else pending[msg.sender].amount = p.amount - amt;
         bonded[msg.sender] -= amt;
-        if (amt != 0) _call(abi.encodeWithSelector(0xa9059cbb, msg.sender, amt)); // transfer
+        _call(abi.encodeWithSelector(0xa9059cbb, msg.sender, amt)); // transfer
         emit Withdrawn(msg.sender, amt);
     }
 
     // ─────────────────────────── bonded deals ────────────────────────
 
     /// @notice Register a deal against the maker's commitment, after depositing your own side into the escrow.
-    ///         Anyone may send it; everything is checked against the escrow.
+    ///         Sent by the party left waiting: the buyer when the maker sells (role 0), the seller or their
+    ///         payout address when the maker buys (role 1). Everything else is checked against the escrow.
     function register(OtcEscrow.Terms calldata t, Commitment calldata c, bytes calldata sig)
         external
         nonReentrant
@@ -233,6 +245,12 @@ contract MakerBond {
 
         bytes32 key = keccak256(abi.encode(c.maker, c.quoteKey));
         if (dealOf[key] != bytes32(0) || claims[id].maker != address(0)) revert AlreadyRegistered();
+        // only the one left waiting: otherwise the maker could register the same deal first under a commitment
+        // of their own with a token stake, and the real one could never be registered
+        if (c.role == 0 ? msg.sender != t.buyer : (msg.sender != t.seller && msg.sender != t.sellerPayout)) revert NotYourDeal();
+        // the stake must be there, on top of what other deals already hold
+        if (bonded[c.maker] < atRisk[c.maker] + c.stake) revert Underbonded();
+        atRisk[c.maker] += c.stake;
         dealOf[key] = id;
         // role 0: the buyer waited; role 1: the seller waited, and is paid where they asked
         address counterparty = c.role == 0 ? t.buyer : t.sellerPayout;
@@ -250,6 +268,7 @@ contract MakerBond {
         (OtcEscrow.Status status,,,) = escrow.deals(id);
         if (status == OtcEscrow.Status.Settled) revert NotSlashable();
         cl.done = true;
+        atRisk[cl.maker] -= cl.stake;
         uint256 have = bonded[cl.maker];
         uint256 amt = cl.stake < have ? cl.stake : have;
         bonded[cl.maker] = have - amt;
@@ -258,6 +277,17 @@ contract MakerBond {
         if (burned != 0) _call(abi.encodeWithSelector(0xa9059cbb, DEAD, burned));
         if (paid != 0) _call(abi.encodeWithSelector(0xa9059cbb, cl.counterparty, paid));
         emit Slashed(id, cl.maker, burned, paid, cl.counterparty);
+    }
+
+    /// @notice A registered deal that settled: its stake is no longer at risk. Callable by anyone, once per deal.
+    function release(bytes32 id) external {
+        Claim storage cl = claims[id];
+        if (cl.maker == address(0) || cl.done) revert NotSlashable();
+        (OtcEscrow.Status status,,,) = escrow.deals(id);
+        if (status != OtcEscrow.Status.Settled) revert NotYet();
+        cl.done = true;
+        atRisk[cl.maker] -= cl.stake;
+        emit Released(id, cl.maker, cl.stake);
     }
 
     // ───────────────────────────── internals ─────────────────────────

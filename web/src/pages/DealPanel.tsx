@@ -75,7 +75,10 @@ export function DealPanel({
     return () => {
       alive = false;
     };
-  }, [escrow, terms]);
+    // keyed on the deal, not `terms`: parents rebuild that object on every render (BuyerBid ticks each second),
+    // which would cancel a slow fee read every time and never show it. The deal id is the hash of the terms.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escrow, dealId]);
 
   const state = usePoll(() => dealState(escrow, dealId), 4000, [escrow, dealId]);
   const ghost = ghostKey ? privateKeyToAccount(ghostKey).address : null;
@@ -83,6 +86,8 @@ export function DealPanel({
 
   const [tx, setTx] = useState<Hex | null>(null);
   const act = useAction(async (kind: "buy" | "sell" | "fund" | "ghost" | "refund") => {
+    // Never move tokens before the deal's chain is known: the same token address means nothing on the other chain.
+    if (kind === "fund" && chainId === null) throw new Error("Still reading which chain this deal is on. Try again in a moment.");
     // Never move tokens into a one-time wallet that can't do the gasless deposit afterwards.
     if (kind === "fund" && (await ghostSupported(terms.token, chainId)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
     const r =
