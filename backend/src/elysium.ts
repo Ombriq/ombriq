@@ -24,6 +24,12 @@ export const HYPEREVM = {
   inbox: "0xce59f8B65ad41C9DAE4c07A0571a39824bD92cff" as Address,
   /** Circle's USDC on HyperEVM (6 decimals, EIP-2612 permit); not the USDC link in HyperCore's spotMeta, which isn't an ERC-20 */
   usdc: "0xb88339CB7199b77E23DB6E890353E22632Ba630f" as Address,
+  /**
+   * Circle's CoreDepositWallet: `deposit(amount, type(uint32).max)` moves USDC from the caller on HyperEVM to the
+   * same address's HyperCore spot balance. Sending USDC to it directly loses it. Its `token()` is the USDC above
+   * (checked on mainnet, 5 Dec 2026; it's the USDC evmContract in HyperCore's spotMeta).
+   */
+  usdcCoreDeposit: "0x6b9e773128f453f5c2c60935ee2de2cbc5390a24" as Address,
   /** KNTQ on HyperEVM (18 decimals, permit), linked to KNTQ on HyperCore */
   kntq: "0x000000000000780555bD0BCA3791f89f9542c2d6" as Address,
 } as const;

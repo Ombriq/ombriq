@@ -2,6 +2,11 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-05: stock fees burn $OMBR
+
+- **The stocks desk feeds the burn:** a new `OtcEscrow` on HyperEVM at [`0xa6a2…e022`](https://hyperevmscan.io/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022), the same build, pays its HYPE and USDC fees to a fee wallet the server holds. Every 10 minutes the server sells the USDC for HYPE on Hyperliquid's HYPE/USDC book, bridges the HYPE to Elysium and sends it to the `BuyBurnVault`, which buys $OMBR and burns it. KNTQ fees there are still burned as KNTQ at settlement. The old HyperEVM escrow is retired; it held nothing.
+- **Requests in the header**, and the new-request panel on /app picks tokens from a list. A token that only comes from someone's request is marked unlisted.
+
 ## 2026-12-03: the stocks desk on the site
 
 - **ombriq.com/otc/stocks:** request NVIDIA, the S&P 500, the Nasdaq 100, Tesla and more as tokens on HyperEVM, paid in HYPE, USDC or KNTQ (1.5%). Prices come from each stock's own book on Hyperliquid, with what the same size would cost as a market order there. Quotes, deposits, veil delivery and receipts all run on HyperEVM, and the live requests list shows which desk each request is on.

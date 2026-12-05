@@ -33,6 +33,8 @@ Compiler: solc 0.8.24, optimizer on, 10,000 runs, EVM `cancun`.
 
 | Contract | Address | Deploy tx | Notes |
 |---|---|---|---|
-| `OtcEscrow` | [`0xe1Ed2192605671CbBe6208876Af442F373A7e868`](https://hyperevmscan.io/address/0xe1Ed2192605671CbBe6208876Af442F373A7e868) | [`0x4fc3…3d2d`](https://hyperevmscan.io/tx/0x4fc35965b0e12f4ebdf305f33eb8502795699c70ae1b0288858eed9be6e43d2d) | The same build as on Elysium. Pays in HYPE or USDC (2%) or KNTQ (1.5%). Fees go to the team wallet `0x3f09…4beF`. Unlike Elysium's, they don't flow into the $OMBR buy-and-burn on their own |
+| `OtcEscrow` | [`0xa6a22940945F1940Cab4E9AbE3a733735AC6e022`](https://hyperevmscan.io/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022) | [`0x1051…e7bd`](https://hyperevmscan.io/tx/0x1051441ff1081133da13f276700303ee8b16b71a4ca71eec62a93870b116e7bd) | The same build as on Elysium. Pays in HYPE or USDC (2%) or KNTQ (1.5%, burned at settlement). HYPE and USDC fees go to the fee wallet `0x2A39…4a6b`, and the server forwards them into the $OMBR buy-and-burn on Elysium |
+| Fee wallet | [`0x2A3992884afea437F3160858C3B67faAad104a6b`](https://hyperevmscan.io/address/0x2A3992884afea437F3160858C3B67faAad104a6b) | | Held by the server. USDC goes to HyperCore and is sold for HYPE; HYPE is bridged to Elysium and sent to the `BuyBurnVault` |
+| Old `OtcEscrow` | [`0xe1Ed…e868`](https://hyperevmscan.io/address/0xe1Ed2192605671CbBe6208876Af442F373A7e868) | | Retired 5 Dec 2026, empty. Its fees went to the team wallet `0x3f09…4beF` |
 
-Constructor: `OtcEscrow("Ombriq", USDC 0xb88339CB7199b77E23DB6E890353E22632Ba630f, fee wallet 0x3f0950CBa738b132E14CE3980163065613454beF, KNTQ 0x000000000000780555bD0BCA3791f89f9542c2d6)`.
+Constructor: `OtcEscrow("Ombriq", USDC 0xb88339CB7199b77E23DB6E890353E22632Ba630f, fee wallet 0x2A3992884afea437F3160858C3B67faAad104a6b, KNTQ 0x000000000000780555bD0BCA3791f89f9542c2d6)`.

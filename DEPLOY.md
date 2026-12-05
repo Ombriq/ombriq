@@ -38,7 +38,7 @@ forge create src/OtcEscrow.sol:OtcEscrow --rpc-url https://rpc.hyperliquid.xyz/e
 
 - `PRODUCT_NAME` must be the same name as the Elysium escrow and the server's: every veil-delivery signature commits to it.
 - The second address is Circle's USDC on HyperEVM (not the USDC link in HyperCore's spot metadata, which isn't an ERC-20); the last is KNTQ on HyperEVM. Both have EIP-2612 permit, as do the listed stocks there, so veil-delivery sellers work.
-- The fee wallet is the team's Safe on HyperEVM; fees are bridged to Elysium for the buy-and-burn.
+- The fee wallet is a key only the server holds (`FEE_FORWARDER_KEY`; make a new one, never the relayer's). The server moves its fees into the buy-and-burn on its own: USDC through Circle's CoreDepositWallet to HyperCore, sold for HYPE on the HYPE/USDC book, HYPE back to HyperEVM, bridged to Elysium through the inbox, then sent to the fee vault. Give it about 0.03 HYPE on HyperEVM to start; after that its fees pay its gas.
 - The deploy needs about 2.2M gas, under HyperEVM's 3M small-block limit, and a little HYPE on HyperEVM.
 
 Then set `HYPEREVM_ESCROW_ADDRESS` and `HYPEREVM_FEE_VAULT_ADDRESS` and deploy with `--env`. `/api/health` → `desks[1].escrowCheck.ok` must be `true`.

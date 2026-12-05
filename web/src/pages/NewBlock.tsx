@@ -100,7 +100,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
             {info ? <TokenAvatar address={info.address} symbol={info.symbol} size={32} /> : <span className="dk-ph" />}
             <span className="nm">
               <b>{info ? info.symbol : "Choose a token"}</b>
-              <span>{info ? `${info.name} · ${info.address.slice(0, 6)}…${info.address.slice(-4)}` : "Pick one below, search, or paste any contract on Elysium"}</span>
+              <span>{info ? `${info.name} · ${info.address.slice(0, 6)}…${info.address.slice(-4)}` : "Pick one below, or paste any contract"}</span>
             </span>
             <span className="chev" aria-hidden="true">
               ▾

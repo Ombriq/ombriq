@@ -13,6 +13,7 @@ import { OtcEscrowAbi } from "./abi/OtcEscrow.ts";
 import { blockscoutScheduled, firstScheduled, readControl, rpcScheduled, type ScanStore } from "./control.ts";
 import { getAddress, type Address } from "viem";
 import { createAutoBurn, DEFAULT_POLICY } from "./autoburn.ts";
+import { createFeeForward, feeForwardDeps } from "./feeforward.ts";
 import { createRpcProxy, upstreamRpc } from "./rpcproxy.ts";
 import { montraAddresses } from "./montra.ts";
 import { createQuotePrices } from "./quoteprices.ts";
@@ -206,6 +207,39 @@ if (heDesk?.escrow && heClient) {
 }
 const heSender = heDesk && heClient && cfg.relayerKey ? createSender(cfg, heClient, privateKeyToAccount(cfg.relayerKey), directPoster(heClient), heDesk.chainId) : null;
 const heRelayer = heDesk && heClient ? createRelayer(cfg, { publicClient: heClient, sender: heSender, desk: heDesk, escrowCheck: () => heEscrowCheck }) : null;
+/**
+ * The stocks desk's fees into the $OMBR burn (feeforward.ts): with FEE_FORWARDER_KEY set, every 10 minutes the
+ * wallet it names moves what the HyperEVM escrow paid it (USDC through HyperCore into HYPE, and HYPE) over to the
+ * fee vault on Elysium, where auto-burn spends it. Off with FEE_FORWARD=0.
+ */
+const forwarderKey = process.env.FEE_FORWARDER_KEY?.trim();
+if (forwarderKey && process.env.FEE_FORWARD !== "0") {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(forwarderKey)) console.error("FEE_FORWARDER_KEY is not a 64-hex-character private key; fee forwarding is OFF");
+  else if (!cfg.feeVault) console.error("fee forwarding is OFF: no FEE_VAULT_ADDRESS to send to");
+  else {
+    const { address, deps } = feeForwardDeps(cfg, forwarderKey as `0x${string}`, publicClient, cfg.feeVault, heDesk?.rpcUrl);
+    if (!heDesk?.feeVault || heDesk.feeVault.toLowerCase() !== address.toLowerCase()) {
+      console.warn(`fee forwarding: the HyperEVM desk's fee address (${heDesk?.feeVault ?? "none"}) isn't this wallet (${address}); only what reaches ${address} is forwarded`);
+    }
+    const step = createFeeForward(deps);
+    let busy = false;
+    const run = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        for (const line of await step()) console.log(`fee forward: ${line}`);
+      } catch (e) {
+        console.warn(`fee forward: ${((e as Error).message ?? String(e)).split(/\r?\n/)[0].slice(0, 300)}`);
+      } finally {
+        busy = false;
+      }
+    };
+    console.log(`fee forwarding on: ${address} -> fee vault ${cfg.feeVault}`);
+    setTimeout(run, 60_000).unref();
+    setInterval(run, 600_000).unref();
+  }
+}
+
 /** the reader for a desk's chain */
 const clientFor = (chainId?: number): PublicClient => (heDesk && heClient && chainId === heDesk.chainId ? heClient : publicClient);
 
