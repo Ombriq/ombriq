@@ -29,6 +29,6 @@ jobs:
           sarif: results.sarif
           # report the findings; don't fail the run on them
           fail-on: none
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ steps.slither.outputs.sarif }}
