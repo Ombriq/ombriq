@@ -10,6 +10,11 @@ import { PAY_TITLE, payLabel, payLogo, useKeepPayValid, usePayOptions, type PayS
 import { toast } from "../lib/toast.tsx";
 import { allMarkets } from "../lib/tokens.ts";
 import { TokenPicker } from "../ui/TokenPicker.tsx";
+import { describeLock, lockedOpen, monthSeconds } from "../lib/locked.ts";
+
+/** a month here is 30 days, as the schedule is described */
+const CLIFFS = [0, 1, 3, 6, 12];
+const ENDS = [3, 6, 12, 24, 36];
 
 const WINDOWS = [
   { label: "15m", s: 900 },
@@ -40,6 +45,16 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
   const [pay, setPay] = useState<PaySymbol>("HYPE");
   const [win, setWin] = useState(3600);
   const [note, setNote] = useState("");
+  // a locked sale: the buyer gets the tokens on a schedule (LockedOtc), when this desk has it
+  const [canLock, setCanLock] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [cliffM, setCliffM] = useState(3);
+  const [endM, setEndM] = useState(12);
+  useEffect(() => {
+    void lockedOpen().then(setCanLock, () => setCanLock(false));
+  }, []);
+  const lockOn = side === "sell" && canLock && locked;
+  const plan = { cliffSeconds: monthSeconds(Math.min(cliffM, endM)), endSeconds: monthSeconds(endM) };
   const payOpts = usePayOptions(["HYPE", "KNTQ"], info?.address);
   useKeepPayValid(pay, payOpts.options, setPay);
 
@@ -63,6 +78,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
       replySeconds: win,
       encPubKey: btoa(String.fromCharCode(...keys.publicKey)),
       note: note.trim() || undefined,
+      lock: lockOn ? plan : undefined,
     });
     const link = `/bid/${res.id}#t=${res.manageToken}&k=${toUrl(keys.secretKey)}`;
     saved.addBid({ id: res.id, side, link, token: info.symbol, createdAt: Date.now() });
@@ -151,6 +167,45 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
             </div>
           </div>
         </div>
+
+        {side === "sell" && canLock && (
+          <div className="field">
+            <span>
+              Lock for the buyer <em>optional</em>
+            </span>
+            <div className="chips">
+              <button type="button" className={!locked ? "on" : ""} onClick={() => setLocked(false)}>
+                Tokens at settlement
+              </button>
+              <button type="button" className={locked ? "on" : ""} onClick={() => setLocked(true)}>
+                Unlock on a schedule
+              </button>
+            </div>
+            {locked && (
+              <>
+                <span className="muted small">Nothing unlocks for</span>
+                <div className="chips">
+                  {CLIFFS.map((m) => (
+                    <button type="button" key={m} className={cliffM === m ? "on" : ""} disabled={m > endM} onClick={() => setCliffM(m)}>
+                      {m === 0 ? "No cliff" : `${m} mo`}
+                    </button>
+                  ))}
+                </div>
+                <span className="muted small">All of it unlocked after</span>
+                <div className="chips">
+                  {ENDS.map((m) => (
+                    <button type="button" key={m} className={endM === m ? "on" : ""} disabled={m < cliffM} onClick={() => setEndM(m)}>
+                      {m} mo
+                    </button>
+                  ))}
+                </div>
+                <small className="muted">
+                  The buyer gets the tokens through a contract that holds them: {describeLock(plan)}, counted from the deal. Buyers see this before they quote.
+                </small>
+              </>
+            )}
+          </div>
+        )}
 
         <label className="field">
           <span>

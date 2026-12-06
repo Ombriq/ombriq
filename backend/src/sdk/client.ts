@@ -86,7 +86,11 @@ interface Rfq {
   expiresAt: number;
   status: string;
   quoteCount: number;
+  /** a locked sale: the buyer takes the tokens on this schedule, through LockedOtc (the SDK can't pay one yet) */
+  lock?: { cliffSeconds: number; endSeconds: number } | null;
 }
+
+const LOCKED_SALE = "This is a locked sale: the buyer pays through LockedOtc and takes the tokens on an unlock schedule. The SDK and agents can't pay one yet; quote it on the site instead.";
 
 export interface Offer {
   amount: string;
@@ -240,6 +244,7 @@ function safePath(path: string): string {
 
 export class OtcAgent {
   private opts: AgentOptions;
+  private lastMakerIssued = 0;
   private cfg: ServerConfig | null = null;
   private pcs = new Map<number, PublicClient>();
   private fetch: typeof fetch;
@@ -488,6 +493,8 @@ export class OtcAgent {
           secondsLeft: r.expiresAt - now,
           note: r.note,
           private: !!r.private,
+          // a locked sale (the SDK can't take part in one): the unlock schedule in seconds from the deal
+          lock: r.lock ?? null,
         };
       }),
     );
@@ -648,6 +655,8 @@ export class OtcAgent {
     const b = this.bid(a.bidId);
     const rfq = await this.api<Rfq>("GET", `/rfqs/${a.bidId}`);
     const side = sideOf(rfq);
+    if (rfq.lock) throw new Error(LOCKED_SALE);
+    if (a.ghost && side === "sell") await this.requirePermit(rfq.token, rfq.chainId);
     const answer = (await this.getOffers(a.bidId)).find((o) => o.offerId === a.offerId);
     if (!answer) throw new Error("Answer not found or unreadable for this posting.");
     if (!answer.verified && !a.allowUnverified) {
@@ -737,6 +746,9 @@ export class OtcAgent {
     const cfg = await this.config();
     const rfq = await this.api<Rfq>("GET", `/rfqs/${a.bidId}`);
     const side = sideOf(rfq);
+    if (rfq.lock) throw new Error(LOCKED_SALE);
+    // veil delivery needs a gasless approval; refuse up front rather than strand tokens in the one-time wallet later
+    if (a.ghost && side === "buy") await this.requirePermit(rfq.token, rfq.chainId);
     const pay = await this.token(rfq.payToken, rfq.chainId);
     const price = parseUnits(a.totalPrice, pay.decimals).toString();
     // Fixed-size postings set the amount; a USD-sized bid lets each seller name how many tokens they offer.
@@ -994,8 +1006,24 @@ export class OtcAgent {
     return { signed: true, transactions: hashes };
   }
 
+  /** Veil delivery deposits with an EIP-2612 permit signed by the one-time wallet; a token without one can't be delivered that way. */
+  private async requirePermit(token: Address, chainId?: number) {
+    const info = await this.api<{ permit?: boolean }>("GET", `/token/${token}${chainId ? `?chainId=${chainId}` : ""}`).catch(() => null);
+    let permit = info?.permit;
+    if (permit === undefined) {
+      const { pc } = await this.chain(chainId);
+      permit = await pc.readContract({ address: token, abi: permitAbi, functionName: "nonces", args: [zeroAddress] }).then(
+        () => true,
+        () => false,
+      );
+    }
+    if (!permit) throw new Error("Veil delivery needs gasless approvals (EIP-2612 permit), and this token doesn't have them. Deliver from your own wallet instead (ghost: false).");
+  }
+
   private async ghostDeposit(escrow: Address, t: Terms, ghostKey: Hex, buyerFunded: boolean, sellerFunded: boolean, chainId?: number) {
     if (sellerFunded) return { done: true, message: "Tokens already deposited." };
+    // before any token moves into the one-time wallet: it must be able to deposit them gaslessly afterwards
+    await this.requirePermit(t.token, chainId);
     const { cfg, pc, chain } = await this.chain(chainId);
     const desk = await this.desk(chainId);
     const ghost = privateKeyToAccount(ghostKey);
@@ -1428,7 +1456,9 @@ export class OtcAgent {
   async maker(action: "list" | "unlist", name: string) {
     if (!this.opts.privateKey) throw new Error("Listing as a maker needs the wallet key (OMBRIQ_PRIVATE_KEY).");
     const acct = privateKeyToAccount(this.opts.privateKey);
-    const issuedAt = Math.floor(Date.now() / 1000);
+    // each signed message must be newer than the wallet's last one: list then unlist in the same second still works
+    const issuedAt = Math.max(Math.floor(Date.now() / 1000), this.lastMakerIssued + 1);
+    this.lastMakerIssued = issuedAt;
     const signature = await acct.signMessage({ message: makerMessage(action, acct.address, name, issuedAt) });
     return this.api<{ address: Address; name: string; listed: boolean }>("POST", "/makers", { action, address: acct.address, name, issuedAt, signature });
   }

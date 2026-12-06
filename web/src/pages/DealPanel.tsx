@@ -24,6 +24,10 @@ import { Copy, Err, fmtAmount, fmtLeft, Link, Pill, short, useAction, useNow, us
 import { api } from "../lib/api.ts";
 import { Exposure, rememberFunding } from "./Exposure.tsx";
 import { toast } from "../lib/toast.tsx";
+import { boxFor, claimLocked, lockedDealProblems, payLocked, readPosition, reclaimLocked, type DealLock } from "../lib/locked.ts";
+import { useAccount } from "wagmi";
+
+const day = (unix: number) => new Date(unix * 1000).toUTCString().slice(5, 16);
 
 /** The terms as the tuple an explorer's "Write contract → refund" field expects. */
 const termsTuple = (t: Terms) =>
@@ -35,6 +39,7 @@ const DONE = {
   fund: { title: "One-time wallet funded", body: "Next: the gasless deposit once the buyer has paid." },
   ghost: { title: "Deposited via the relayer", body: "The relayer paid the gas." },
   refund: { title: "Deposits refunded", body: "Each side got back what it put in." },
+  claim: { title: "Unlocked tokens sent", body: "What has unlocked so far is in your wallet." },
 } as const;
 
 /** Shared deal view for both sides: terms, live contract state, and the next action. */
@@ -45,6 +50,7 @@ export function DealPanel({
   role,
   ghostKey,
   rfqId,
+  lock,
 }: {
   escrow: Address;
   dealId: Hex;
@@ -53,6 +59,8 @@ export function DealPanel({
   ghostKey?: Hex;
   /** the posting this deal came from, to report the settlement for a public receipt */
   rfqId?: string;
+  /** a locked deal: the buyer pays through LockedOtc into the deal's own lock and gets the tokens on this schedule */
+  lock?: DealLock | null;
 }) {
   const now = useNow();
   const [tok, setTok] = useState<TokenInfo | null>(null);
@@ -84,22 +92,36 @@ export function DealPanel({
   const ghost = ghostKey ? privateKeyToAccount(ghostKey).address : null;
   const ghostBal = usePoll(() => (ghost && chainId !== null ? balanceOf(terms.token, ghost, chainId) : Promise.resolve(0n)), 6000, [ghost, terms.token, chainId]);
 
+  // a locked deal: its position on LockedOtc (paid in, claimed, refunded) and what the connected wallet is
+  const { address: me } = useAccount();
+  const position = usePoll(() => (lock ? readPosition(dealId) : Promise.resolve(null)), 8000, [lock ? dealId : null]);
+  // the lock this deal must pay into, read from the site's own LockedOtc (fixed by the beneficiary, schedule and nonce)
+  const box = usePoll(() => (lock ? boxFor(lock) : Promise.resolve(null)), 60_000, [lock ? `${lock.beneficiary}:${lock.nonce}:${lock.start}:${lock.cliff}:${lock.end}` : null]);
+  const boxPending = !!lock && !box.data;
+  const lockIssues = lock && box.data ? lockedDealProblems(terms, lock, box.data, role === "buyer" ? me : null) : [];
+
   const [tx, setTx] = useState<Hex | null>(null);
-  const act = useAction(async (kind: "buy" | "sell" | "fund" | "ghost" | "refund") => {
+  const act = useAction(async (kind: "buy" | "sell" | "fund" | "ghost" | "refund" | "claim") => {
     // Never move tokens before the deal's chain is known: the same token address means nothing on the other chain.
     if (kind === "fund" && chainId === null) throw new Error("Still reading which chain this deal is on. Try again in a moment.");
     // Never move tokens into a one-time wallet that can't do the gasless deposit afterwards.
     if (kind === "fund" && (await ghostSupported(terms.token, chainId)) === false) throw new Error(NO_GHOST(tok?.symbol ?? "This token"));
     const r =
-      kind === "buy"
-        ? await buyerDeposit(escrow, terms)
+      kind === "claim"
+        ? await claimLocked(dealId)
+        : kind === "buy"
+        ? lock
+          ? await payLocked(terms, lock)
+          : await buyerDeposit(escrow, terms)
         : kind === "sell"
           ? await sellerDeposit(escrow, terms)
           : kind === "fund"
             ? await fundGhost(terms.token, ghost!, terms.amount - (ghostBal.data ?? 0n), chainId)
             : kind === "ghost"
               ? await ghostDeposit(escrow, terms, ghostKey!)
-              : await refund(escrow, terms);
+              : lock
+                ? await reclaimLocked(dealId, terms)
+                : await refund(escrow, terms);
     if (r.status !== "success") throw new Error("Transaction reverted");
     setTx(r.transactionHash);
     toast({ tone: "ok", ...DONE[kind], key: `tx:${r.transactionHash}` });
@@ -162,7 +184,7 @@ export function DealPanel({
 
       <div className="swap">
         <div>
-          <span className="muted">Buyer gets</span>
+          <span className="muted">{lock ? "Buyer gets, locked" : "Buyer gets"}</span>
           <strong>
             {tok ? fmtAmount(terms.amount, tok.decimals) : "…"} {tok?.symbol}
           </strong>
@@ -197,6 +219,26 @@ export function DealPanel({
           <dd>
             {fmtAmount(fees.proceeds, pay.decimals, 6)} {pay.symbol} → <span className="mono">{short(terms.sellerPayout)}</span>
           </dd>
+          {lock && (
+            <>
+              <dt>Unlock</dt>
+              <dd>
+                {lock.cliff === lock.end ? `all of it on ${day(lock.end)}` : `nothing before ${day(lock.cliff)}, all of it by ${day(lock.end)}`}
+              </dd>
+              <dt>Tokens go to</dt>
+              <dd className="mono">{short(lock.beneficiary)} (held in the deal's lock, released as they unlock)</dd>
+              {box.data && (
+                <>
+                  <dt>Lock contract</dt>
+                  <dd>
+                    <a href={explorerAddr(box.data, chainId)} target="_blank" rel="noreferrer" className="mono">
+                      {short(box.data)}
+                    </a>
+                  </dd>
+                </>
+              )}
+            </>
+          )}
           <dt>Deal id</dt>
           <dd className="mono">
             {short(dealId)} <Copy text={dealId} />
@@ -216,7 +258,11 @@ export function DealPanel({
       )}
 
       {/* A fresh deal is "none" on-chain until its first deposit, which is the buyer's (payment locks first). */}
-      {s && (s.status === "none" || s.status === "open") && !expired && !myFunded && role === "buyer" && (
+      {lockIssues.length > 0 && <p className="err">Don't pay: {lockIssues.join("; ")}.</p>}
+      {boxPending && role === "buyer" && (
+        <p className={box.error ? "err" : "muted"}>{box.error ? `Couldn't check the lock contract: ${box.error}` : "Checking the lock contract…"}</p>
+      )}
+      {s && (s.status === "none" || s.status === "open") && !expired && !myFunded && role === "buyer" && !boxPending && lockIssues.length === 0 && (
         <button className="btn primary" disabled={act.busy} onClick={() => act.run("buy")}>
           {act.busy ? "Confirm in wallet…" : `Deposit ${pay ? fmtAmount(terms.price, pay.decimals) : ""} ${pay?.symbol ?? ""}`}
         </button>
@@ -265,6 +311,15 @@ export function DealPanel({
         <p className="muted">You're funded. Waiting for the other side; it settles automatically when they deposit.</p>
       )}
 
+      {lock && s?.status === "refunded" && position.data?.paid && !position.data.reclaimed && (
+        <>
+          <p className="muted">The deal was refunded on the escrow. The payment is waiting in the deal's lock for the buyer.</p>
+          <button className="btn" disabled={act.busy} onClick={() => act.run("refund")}>
+            Send the payment back to the buyer
+          </button>
+        </>
+      )}
+
       {s && s.status === "open" && expired && (s.buyerFunded || s.sellerFunded) && (
         <>
           <p className="muted">The deadline passed before both sides funded. Anyone can trigger the refund.</p>
@@ -277,6 +332,23 @@ export function DealPanel({
             </p>
           )}
         </>
+      )}
+
+      {lock && s?.status === "settled" && position.data && tok && (
+        <div className="lock-state">
+          <p>
+            Claimed {fmtAmount(position.data.claimed, tok.decimals, 4)} of {fmtAmount(position.data.amount, tok.decimals, 4)} {tok.symbol}.
+            {position.data.claimable > 0n ? ` ${fmtAmount(position.data.claimable, tok.decimals, 4)} ${tok.symbol} can be claimed now.` : now < lock.cliff ? ` The first tokens unlock on ${day(lock.cliff)}.` : ""}
+          </p>
+          {position.data.claimable > 0n && (
+            <button className="btn primary" disabled={act.busy} onClick={() => act.run("claim")}>
+              {act.busy ? "Confirm in wallet…" : `Claim ${fmtAmount(position.data.claimable, tok.decimals, 4)} ${tok.symbol}`}
+            </button>
+          )}
+          <p className="muted small">
+            All your locked positions: <Link to="/locks">/locks</Link>
+          </p>
+        </div>
       )}
 
       {s?.status === "settled" && (

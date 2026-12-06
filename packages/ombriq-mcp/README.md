@@ -13,17 +13,14 @@ Most clients take a config like this:
   "mcpServers": {
     "ombriq": {
       "command": "npx",
+      "args": ["-y", "https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz"],
       "env": { "OMBRIQ_PRIVATE_KEY": "0x..." }
     }
   }
 }
 ```
 
-
-The file is published as a GitHub release of the open-source repo; every release lists its SHA-256 so you can check what you run.
-
-### One-click bundle
-
+The package is built from the open-source repo (github.com/Ombriq/ombriq, `packages/ombriq-mcp`) and served by the desk, so you can read exactly what you run.
 
 ## Settings (environment variables)
 
@@ -111,4 +108,4 @@ Anyone can answer a bid. Every answer is signed by the wallet it names; unsigned
 
 - Site and docs: https://ombriq.com/docs
 
-MIT licensed. The contracts had a security audit by the Ombriq team; an independent third-party audit is planned. Start with sizes you're comfortable with.
+MIT licensed. The contracts are open source with tests and static analysis in CI; read them before you trade. Start with sizes you're comfortable with.

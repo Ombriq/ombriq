@@ -32,6 +32,10 @@ export function systemRoutes(app: Hono, x: Ctx) {
       escrow: cfg.escrow,
       kntq: cfg.kntq,
       feeVault: cfg.feeVault,
+      timelock: cfg.timelock,
+      teamSafe: cfg.teamSafe,
+      /** LockedOtc: the buyer side of locked-token deals (null = locked sales are off) */
+      lockedOtc: cfg.lockedOtc,
       walletConnectProjectId: cfg.walletConnectProjectId,
       links: cfg.links,
       platformToken: cfg.platformToken,
@@ -83,7 +87,9 @@ export function systemRoutes(app: Hono, x: Ctx) {
       return c.json({ withdrawals: list, confirmed: { l2Block: state.l2Block, sendCount: state.sendCount.toString() } });
     } catch (e) {
       const msg = (e as Error).message.split(/\r?\n/)[0];
-      return c.json({ error: /could not be found|not found/i.test(msg) ? "transaction not found on Elysium" : msg.slice(0, 200) }, /not found/i.test(msg) ? 404 : 502);
+      // viem says "could not be found": the same test decides the message and the status
+      const missing = /could not be found|not found/i.test(msg);
+      return c.json({ error: missing ? "transaction not found on Elysium" : msg.slice(0, 200) }, missing ? 404 : 502);
     }
   });
 

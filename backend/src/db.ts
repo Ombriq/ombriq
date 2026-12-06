@@ -32,6 +32,9 @@ export interface RfqRow {
   escrow?: string | null;
   /** 1 = in the private room: only makers with a room pass see and quote it (room.ts) */
   private?: number;
+  /** a locked sale: the buyer gets the tokens on this schedule, seconds after the deal is made (null = no lock) */
+  lock_cliff?: number | null;
+  lock_end?: number | null;
 }
 
 export interface QuoteRow {
@@ -49,6 +52,8 @@ export interface QuoteRow {
   settle_tx?: string | null;
   /** the escrow this answer's deal settles on */
   escrow?: string | null;
+  /** a locked deal's schedule, beneficiary and nonce (locked.ts DealLock), as JSON */
+  lock_json?: string | null;
 }
 
 export function openDb(path: string): DatabaseSync {
@@ -100,8 +105,11 @@ export function openDb(path: string): DatabaseSync {
   if (!cols.some((c) => c.name === "chain_id")) db.exec("ALTER TABLE rfqs ADD COLUMN chain_id INTEGER");
   // private-room postings (room.ts); every earlier posting is public
   if (!cols.some((c) => c.name === "private")) db.exec("ALTER TABLE rfqs ADD COLUMN private INTEGER NOT NULL DEFAULT 0");
+  // locked sales (locked.ts); every earlier posting has no lock
+  if (!cols.some((c) => c.name === "lock_cliff")) db.exec("ALTER TABLE rfqs ADD COLUMN lock_cliff INTEGER");
+  if (!cols.some((c) => c.name === "lock_end")) db.exec("ALTER TABLE rfqs ADD COLUMN lock_end INTEGER");
   const qcols = db.prepare("PRAGMA table_info(quotes)").all() as { name: string }[];
-  for (const col of ["deal_id", "terms_json", "settle_tx", "escrow"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
+  for (const col of ["deal_id", "terms_json", "settle_tx", "escrow", "lock_json"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
   // receipts, settlement reports and stats look deals up by id
   db.exec(`
     CREATE INDEX IF NOT EXISTS quotes_deal ON quotes(lower(deal_id));

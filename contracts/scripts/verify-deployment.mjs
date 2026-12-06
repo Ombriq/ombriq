@@ -2,7 +2,7 @@
 // Check that the contracts live on Elysium are exactly this repo's source, and print their settings.
 //
 //   cd contracts && forge build
-//   ESCROW_ADDRESS=0x... FEE_VAULT_ADDRESS=0x... BURN_ADAPTER=0x... [TIMELOCK_ADDRESS=0x...] node scripts/verify-deployment.mjs
+//   ESCROW_ADDRESS=0x... FEE_VAULT_ADDRESS=0x... BURN_ADAPTER=0x... [TIMELOCK_ADDRESS=0x...] [LOCKED_OTC_ADDRESS=0x...] node scripts/verify-deployment.mjs
 //   RPC_URL=https://your-rpc ... node scripts/verify-deployment.mjs     # another Elysium node
 //
 // How: fetch the runtime bytecode at each address, blank out the immutable slots (values set at deploy time,
@@ -17,9 +17,10 @@ const CONTRACTS = [
   ["BuyBurnVault", process.env.FEE_VAULT_ADDRESS],
   ["MontraBurnAdapter", process.env.BURN_ADAPTER],
   ["FeeTimelock", process.env.TIMELOCK_ADDRESS],
+  ["LockedOtc", process.env.LOCKED_OTC_ADDRESS],
 ].filter(([, a]) => a);
 if (!CONTRACTS.length) {
-  console.error("Set ESCROW_ADDRESS, FEE_VAULT_ADDRESS, BURN_ADAPTER and/or TIMELOCK_ADDRESS (see DEPLOYMENTS.md).");
+  console.error("Set ESCROW_ADDRESS, FEE_VAULT_ADDRESS, BURN_ADAPTER, TIMELOCK_ADDRESS and/or LOCKED_OTC_ADDRESS (see DEPLOYMENTS.md).");
   process.exit(1);
 }
 
@@ -85,6 +86,10 @@ const SETTINGS = {
     ["quoteToken()", asAddr],
   ],
   FeeTimelock: [["getMinDelay()", asUint, "seconds"]],
+  LockedOtc: [
+    ["escrow()", asAddr, "the escrow its deals settle on"],
+    ["MAX_LOCK()", asUint, "seconds"],
+  ],
 };
 
 const chainId = parseInt(await rpc("eth_chainId", []), 16);

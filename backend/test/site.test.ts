@@ -99,3 +99,13 @@ it("previews a deal receipt with its own share card", async () => {
   // the site image is made absolute with the site's own origin
   assert.match(await (await site.request("/how")).text(), /og:image" content="https:\/\/otc.example\/brand\/og.png/);
 });
+
+it("serves every page the web app routes with a 200 (the page list stays in step with App.tsx)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { appPath } = await import("../src/site.ts");
+  const app = readFileSync(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
+  // the titles map in App.tsx names every top-level page
+  const pages = [...app.matchAll(/^\s+"(\/[a-z/]*)":/gm)].map((m) => m[1]);
+  assert.ok(pages.length > 15, `found ${pages.length} pages in App.tsx`);
+  for (const p of pages) assert.ok(appPath(p), `${p} is routed by the web app but the server would 404 it`);
+});

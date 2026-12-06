@@ -22,6 +22,8 @@ import { Slippage } from "./pages/Slippage.tsx";
 import { Makers } from "./pages/Makers.tsx";
 import { Bridge } from "./pages/Bridge.tsx";
 import { Swap } from "./pages/Swap.tsx";
+import { SafePage } from "./pages/Safe.tsx";
+import { Locks } from "./pages/Locks.tsx";
 import { Explore } from "./ui/Explore.tsx";
 import { Home } from "./ui/Home.tsx";
 import { Stocks } from "./ui/Stocks.tsx";
@@ -77,6 +79,10 @@ function route(path: string) {
       return <Stocks />;
     case "/swap":
       return <Swap />;
+    case "/safe":
+      return <SafePage />;
+    case "/locks":
+      return <Locks />;
   }
   return (
     <PageHead
@@ -115,6 +121,8 @@ const TITLES: Record<string, string> = {
   "/developers": "Developers",
   "/roadmap": "Roadmap",
   "/about": "About",
+  "/safe": "Safe multisig",
+  "/locks": "Locked tokens",
 };
 
 export function App() {

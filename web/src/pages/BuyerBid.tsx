@@ -11,6 +11,7 @@ import { Copy, Err, fmtAmount, fmtLeft, Pill, short, useAction, useNow, usePoll 
 import { DealPanel } from "./DealPanel.tsx";
 import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
 import { toast } from "../lib/toast.tsx";
+import { boxFor, describeLock, lockFromPlan, lockSalt, type DealLock } from "../lib/locked.ts";
 
 const FUND_WINDOWS = [
   { label: "1 hour", s: 3600 },
@@ -223,7 +224,15 @@ export function BuyerBid({ id }: { id: string }) {
     if ([terms.buyer, terms.seller, terms.sellerPayout].some((p) => p.toLowerCase() === terms.referrer.toLowerCase())) {
       terms = { ...terms, referrer: zeroAddress };
     }
-    const res = await api.accept(id, token, a.q.id, termsToJson(terms));
+    // a locked sale: the deal's buyer is the lock LockedOtc makes for the buyer's wallet and the schedule, and its
+    // salt binds both too (the buyer's wallet was already checked above as a referrer, so a self-referral is dropped)
+    let lock: DealLock | undefined;
+    if (rfq.lock) {
+      if (side !== "sell") throw new Error("Only a sell request can be locked.");
+      lock = lockFromPlan(rfq.lock, Math.floor(Date.now() / 1000), terms.buyer, toHex(crypto.getRandomValues(new Uint8Array(32))) as Hex);
+      terms = { ...terms, buyer: await boxFor(lock), salt: lockSalt(lock) };
+    }
+    const res = await api.accept(id, token, a.q.id, termsToJson(terms), lock);
     toast({ tone: "ok", title: "Quote taken", body: "The deal is set. Payment goes in first, then the tokens, and both legs swap atomically.", key: `accept:${res.dealId}` });
     if (rfq.partial) {
       // the posting stays open until fills cover it; refresh what's filled
@@ -272,6 +281,7 @@ export function BuyerBid({ id }: { id: string }) {
           )}
         </div>
         {isHyperEvm(rfq.chainId) && <p className="muted small">Stocks desk · trades and settles on {chainName(rfq.chainId)}.</p>}
+        {rfq.lock && <p className="small">Locked sale: the buyer gets the tokens on a schedule, {describeLock(rfq.lock)}, counted from the deal. The contract holds them until then.</p>}
         <p className="muted">
           This page is your key. Keep the link private: anyone with it can take {answerNoun} on your behalf
           {ghostKey ? " and controls your one-time wallet" : ""}. <Copy text={window.location.href} label="Copy key link" />
@@ -449,7 +459,7 @@ export function BuyerBid({ id }: { id: string }) {
       {rfq.partial &&
         fills?.escrow &&
         fills.deals.map((d) => (
-          <DealPanel key={d.dealId} escrow={d.escrow ?? fills.escrow!} dealId={d.dealId} terms={termsFromJson(d.terms)} role={role} ghostKey={role === "seller" ? ghostKey : undefined} rfqId={id} />
+          <DealPanel key={d.dealId} escrow={d.escrow ?? fills.escrow!} dealId={d.dealId} terms={termsFromJson(d.terms)} role={role} ghostKey={role === "seller" ? ghostKey : undefined} rfqId={id} lock={d.lock ?? null} />
         ))}
       {deal && deal.escrow && (
         <DealPanel
@@ -459,6 +469,7 @@ export function BuyerBid({ id }: { id: string }) {
           role={role}
           ghostKey={role === "seller" ? ghostKey : undefined}
           rfqId={id}
+          lock={deal.lock ?? null}
         />
       )}
       {deal && !deal.escrow && <p className="err">Trading isn't live yet: the server has no contract address configured.</p>}

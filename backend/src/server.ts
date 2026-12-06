@@ -10,10 +10,11 @@ import { createRelayer } from "./relayer.ts";
 import { createSite } from "./site.ts";
 import { chainStats, type StatsChain } from "./stats.ts";
 import { OtcEscrowAbi } from "./abi/OtcEscrow.ts";
-import { blockscoutScheduled, firstScheduled, readControl, rpcScheduled, type ScanStore } from "./control.ts";
-import { getAddress, type Address } from "viem";
+import { blockscoutScheduled, firstScheduled, creationBlock, readControl, rpcScheduled, type ScanStore } from "./control.ts";
+import { getAddress, zeroAddress, type Address } from "viem";
 import { createAutoBurn, DEFAULT_POLICY } from "./autoburn.ts";
 import { createFeeForward, feeForwardDeps } from "./feeforward.ts";
+import { LOCK_BOX_ABI, LOCKED_OTC_ABI, lockArg } from "./locked.ts";
 import { createRpcProxy, upstreamRpc } from "./rpcproxy.ts";
 import { montraAddresses } from "./montra.ts";
 import { createQuotePrices } from "./quoteprices.ts";
@@ -87,7 +88,8 @@ if (relayerAddress) {
  * Timelock queue: the explorer's log API when EXPLORER_API is set (a Blockscout instance), else CallScheduled
  * logs read from the Elysium node in small ranges, with the scan position kept in the database.
  */
-const TIMELOCK_SCAN_FROM = BigInt(process.env.TIMELOCK_SCAN_FROM ?? "0");
+// where the scan starts: TIMELOCK_SCAN_FROM, else the block the timelock was created in (found on-chain once)
+const TIMELOCK_SCAN_FROM = process.env.TIMELOCK_SCAN_FROM ? BigInt(process.env.TIMELOCK_SCAN_FROM) : null;
 db.exec("CREATE TABLE IF NOT EXISTS scan_state (key TEXT PRIMARY KEY, json TEXT NOT NULL)");
 const scanGet = db.prepare("SELECT json FROM scan_state WHERE key = ?");
 const scanPut = db.prepare("INSERT INTO scan_state (key, json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json");
@@ -98,7 +100,17 @@ const scanStore: ScanStore = {
   },
   set: (k, v) => void scanPut.run(`timelock:${k}`, JSON.stringify(v)),
 };
-const rpcQueue = rpcScheduled([publicClient], TIMELOCK_SCAN_FROM, { store: scanStore, span: 1_000n });
+const scanFrom = async (tl: Address) => {
+  if (TIMELOCK_SCAN_FROM !== null) return TIMELOCK_SCAN_FROM;
+  try {
+    return await creationBlock(publicClient, tl);
+  } catch (e) {
+    const why = (e as Error).message.split(/\r?\n/)[0];
+    console.warn(`timelock queue: couldn't find the timelock's creation block (${why}); scanning from block 0`);
+    return 0n;
+  }
+};
+const rpcQueue = rpcScheduled([publicClient], scanFrom, { store: scanStore, span: 1_000n });
 const scheduledReader = process.env.EXPLORER_API ? firstScheduled(blockscoutScheduled(process.env.EXPLORER_API), rpcQueue) : rpcQueue;
 // keep the scan caught up with the chain even when nobody is looking (about one RPC call per tick)
 if (cfg.timelock) {
@@ -179,6 +191,7 @@ const rpc = createRpcProxy({
   post,
   router: () => montra?.current().router ?? null,
   feeVault: cfg.feeVault,
+  contracts: { lockedOtc: cfg.lockedOtc, safe: cfg.teamSafe, timelock: cfg.timelock },
 });
 
 /**
@@ -285,6 +298,34 @@ const api = createApp({
     const [status, buyerFunded, sellerFunded] = await clientFor(desk?.chainId).readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "deals", args: [id] });
     return { status: Number(status), buyerFunded, sellerFunded };
   },
+  // LockedOtc lives on Elysium, next to the escrow it is the buyer on
+  readLock: cfg.lockedOtc
+    ? async (id) => {
+        const box = await publicClient.readContract({ address: cfg.lockedOtc!, abi: LOCKED_OTC_ABI, functionName: "boxOf", args: [id] });
+        if (box === zeroAddress) return null;
+        const r = <F extends "beneficiary" | "token" | "amount" | "start" | "cliff" | "end" | "claimed" | "claimable" | "reclaimed" | "settled">(f: F) =>
+          publicClient.readContract({ address: box, abi: LOCK_BOX_ABI, functionName: f } as never) as Promise<unknown>;
+        const [beneficiary, token, amount, start, cliff, end, claimed, claimable, reclaimed, settled] = await Promise.all(
+          (["beneficiary", "token", "amount", "start", "cliff", "end", "claimed", "claimable", "reclaimed", "settled"] as const).map(r),
+        );
+        return {
+          box,
+          beneficiary: beneficiary as Address,
+          token: token as Address,
+          amount: amount as bigint,
+          start: Number(start),
+          cliff: Number(cliff),
+          end: Number(end),
+          claimed: claimed as bigint,
+          claimable: claimable as bigint,
+          reclaimed: reclaimed as boolean,
+          settled: settled as boolean,
+        };
+      }
+    : undefined,
+  lockBoxAddress: cfg.lockedOtc
+    ? (l) => publicClient.readContract({ address: cfg.lockedOtc!, abi: LOCKED_OTC_ABI, functionName: "boxAddress", args: [l.beneficiary, lockArg(l), l.nonce] })
+    : undefined,
   controlReader: cfg.feeVault
     ? () =>
         readControl({
@@ -292,12 +333,7 @@ const api = createApp({
           vault: cfg.feeVault!,
           escrow: cfg.escrow,
           token: cfg.platformToken.address,
-          // the vault Safe's signers held by the team; shown as such on the Security page
-          teamSigners: (process.env.TEAM_SIGNERS ?? "")
-            .split(",")
-            .map((a) => a.trim())
-            .filter(Boolean)
-            .map((a) => getAddress(a) as Address),
+          teamSafe: cfg.teamSafe,
           scheduledIds: scheduledReader,
           now: () => Math.floor(Date.now() / 1000),
         })

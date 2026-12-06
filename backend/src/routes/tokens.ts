@@ -128,7 +128,10 @@ export function tokenRoutes(app: Hono, x: Ctx) {
       return c.json(await deps.impact(getAddress(a), side, usd));
     } catch (e) {
       if (e instanceof NoPool) return c.json({ error: e.message }, 404);
-      return c.json({ error: (e as Error).message.split("\n")[0].slice(0, 200) }, 502);
+      const msg = (e as Error).message.split("\n")[0];
+      // the pool's own quote reverts when the size is more than the pool can fill: an answer, not a server error
+      if (/revert/i.test(msg)) return c.json({ error: `$${usd.toLocaleString("en-US")} is more than this token's pool can fill in one trade`, tooLarge: true }, 422);
+      return c.json({ error: msg.slice(0, 200) }, 502);
     }
   });
 }

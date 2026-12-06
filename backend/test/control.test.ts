@@ -152,3 +152,20 @@ describe("GET /deals/{id}/state", () => {
     assert.equal((await app.request(`/deals/nope/state`)).status, 400);
   });
 });
+
+describe("creationBlock", () => {
+  it("finds the first block with the contract's code", async () => {
+    const { creationBlock } = await import("../src/control.ts");
+    let calls = 0;
+    const c = {
+      getBlockNumber: async () => 18_000_000n,
+      getCode: async ({ blockNumber }: { address: `0x${string}`; blockNumber?: bigint }) => {
+        calls++;
+        return (blockNumber ?? 18_000_000n) >= 12_345_678n ? ("0x60" as const) : undefined;
+      },
+    };
+    assert.equal(await creationBlock(c, "0x0000000000000000000000000000000000000001"), 12_345_678n);
+    assert.ok(calls < 40, `${calls} reads`);
+    await assert.rejects(creationBlock({ ...c, getCode: async () => undefined }, "0x0000000000000000000000000000000000000001"));
+  });
+});

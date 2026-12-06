@@ -73,7 +73,9 @@ The settings live on the server in `/opt/blockroom/src/deploy/.env` (mode 600), 
 | `PLATFORM_TOKEN_ADDRESS`, `PLATFORM_TOKEN_SYMBOL`, `PLATFORM_TOKEN_DISCOUNT_MIN` | the Montra launch; the discount threshold in whole tokens, as set on the vault |
 | `RELAYER_PRIVATE_KEY` | a dedicated hot key with a little HYPE on HyperEVM and on Elysium. Enables `/api/rpc` sends, veil delivery and auto-burn. Only one line of it in the file: with two, the last one wins |
 | `RELAYER_MIN_FEE_HYPE` / `RELAYER_MIN_FEE_KNTQ` | optional, base units |
-| `TEAM_SIGNERS` | optional, the Safe signers the team holds (shown on the Security page) |
+| `TEAM_SAFE_ADDRESS` | optional, the Safe that proposes to the fee vault's timelock (`contracts/script/DeploySafeLocks.s.sol` makes both), shown on the Security page and /safe |
+| `LOCKED_OTC_ADDRESS` | optional, the LockedOtc contract for locked sales on the primary desk; leave empty to keep locked sales off (the site also has to pin it in `web/src/lib/locked.ts`) |
+| `TIMELOCK_SCAN_FROM` | optional, the block the timelock was deployed in, where the queue scan starts (found on its own when unset) |
 | `WALLETCONNECT_PROJECT_ID` | optional, enables phone wallets |
 | `ALERT_WEBHOOK_URL` | optional but recommended: a Discord or Slack webhook. A message arrives when the relayer runs low on HYPE (below `LOW_HYPEREVM_HYPE`, default 0.05, or `LOW_ELYSIUM_HYPE`, default 0.02) and when it's back |
 | `BACKUP_EVERY_HOURS` / `BACKUP_KEEP` | database copies in `/data/backups` (default every 6 hours, newest 8 kept) |

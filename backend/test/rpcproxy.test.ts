@@ -200,3 +200,53 @@ describe("upstream nodes", () => {
     await assert.rejects(allDown("eth_chainId", []), /HTTP 502/);
   });
 });
+
+describe("locked sales and the Safe through the desk RPC", async () => {
+  const { isLockBox, isLockBoxCall } = await import("../src/rpcproxy.ts");
+  const { LOCKED_OTC_ABI, LOCK_BOX_ABI } = await import("../src/locked.ts");
+  const LOCKED = "0x00000000000000000000000000000000000010C4" as Address;
+  const SAFE_ADDR = "0x0000000000000000000000000000000000005AFE" as Address;
+  const TL = "0x0000000000000000000000000000000000007100" as Address;
+  const BOX = "0x0000000000000000000000000000000000000B0C" as Address;
+  const more = { lockedOtc: LOCKED, safe: SAFE_ADDR, timelock: TL };
+  const t = { buyer: BOX, seller: TOKEN, token: TOKEN, amount: 1n, payToken: "0x0000000000000000000000000000000000000000" as Address, price: 1n, sellerPayout: TOKEN, referrer: "0x0000000000000000000000000000000000000000" as Address, relayerFee: 0n, deadline: 1n, salt: `0x${"00".repeat(32)}` as Hex };
+  const safeAbi = parseAbi([
+    "function approveHash(bytes32)",
+    "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)",
+    "function enableModule(address)",
+  ]);
+  const tlAbi = parseAbi(["function execute(address,uint256,bytes,bytes32,bytes32) payable", "function schedule(address,uint256,bytes,bytes32,bytes32,uint256)"]);
+
+  it("carries pay on LockedOtc and approvals to it, nothing else there", () => {
+    const pay = encodeFunctionData({ abi: LOCKED_OTC_ABI, functionName: "pay", args: [t, { start: 1n, cliff: 2n, end: 3n }, `0x${"01".repeat(32)}`] });
+    assert.equal(scopeOf({ to: LOCKED, data: pay, value: 1n }, ESCROW, null, null, more), null);
+    const boxAddr = encodeFunctionData({ abi: LOCKED_OTC_ABI, functionName: "boxAddress", args: [TOKEN, { start: 1n, cliff: 2n, end: 3n }, `0x${"01".repeat(32)}`] });
+    assert.match(scopeOf({ to: LOCKED, data: boxAddr }, ESCROW, null, null, more)!, /only pay/);
+    assert.equal(scopeOf({ to: TOKEN, data: encodeFunctionData({ abi: erc20, functionName: "approve", args: [LOCKED, 1n] }) }, ESCROW, null, null, more), null);
+    assert.ok(scopeOf({ to: LOCKED, data: pay }, ESCROW), "without LockedOtc configured it isn't carried");
+  });
+
+  it("carries approveHash and execTransaction on the Safe, execute on the timelock, and nothing else", () => {
+    assert.equal(scopeOf({ to: SAFE_ADDR, data: encodeFunctionData({ abi: safeAbi, functionName: "approveHash", args: [`0x${"02".repeat(32)}`] }) }, ESCROW, null, null, more), null);
+    const exec = encodeFunctionData({ abi: safeAbi, functionName: "execTransaction", args: [TL, 0n, "0x", 0, 0n, 0n, 0n, "0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000", "0x"] });
+    assert.equal(scopeOf({ to: SAFE_ADDR, data: exec }, ESCROW, null, null, more), null);
+    assert.match(scopeOf({ to: SAFE_ADDR, data: exec, value: 1n }, ESCROW, null, null, more)!, /no HYPE/);
+    assert.match(scopeOf({ to: SAFE_ADDR, data: encodeFunctionData({ abi: safeAbi, functionName: "enableModule", args: [TOKEN] }) }, ESCROW, null, null, more)!, /only approveHash/);
+    assert.equal(scopeOf({ to: TL, data: encodeFunctionData({ abi: tlAbi, functionName: "execute", args: [TOKEN, 0n, "0x", `0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`] }) }, ESCROW, null, null, more), null);
+    assert.match(scopeOf({ to: TL, data: encodeFunctionData({ abi: tlAbi, functionName: "schedule", args: [TOKEN, 0n, "0x", `0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`, 0n] }) }, ESCROW, null, null, more)!, /only execute/);
+  });
+
+  it("recognises a LockBox's calls, and a box only when LockedOtc records it for its deal", async () => {
+    assert.ok(isLockBoxCall(encodeFunctionData({ abi: LOCK_BOX_ABI, functionName: "claim" })));
+    assert.ok(isLockBoxCall(encodeFunctionData({ abi: LOCK_BOX_ABI, functionName: "reclaim", args: [t] })));
+    assert.ok(!isLockBoxCall(encodeFunctionData({ abi: erc20, functionName: "transferFrom", args: [TOKEN, TOKEN, 1n] })));
+    const id = `0x${"0d".repeat(32)}` as Hex;
+    const client = (factory: Address, recorded: Address) => ({
+      readContract: (async (a: { address: Address; functionName: string }) => (a.functionName === "factory" ? factory : a.functionName === "dealId" ? id : recorded)) as never,
+    });
+    assert.equal(await isLockBox(client(LOCKED, BOX), BOX, LOCKED), true);
+    assert.equal(await isLockBox(client(TOKEN, BOX), BOX, LOCKED), false, "a contract claiming another factory");
+    assert.equal(await isLockBox(client(LOCKED, TOKEN), BOX, LOCKED), false, "a fake box naming LockedOtc as its factory, but not LockedOtc's record");
+    assert.equal(await isLockBox({ readContract: (async () => Promise.reject(new Error("no such function"))) as never }, BOX, LOCKED), false);
+  });
+});

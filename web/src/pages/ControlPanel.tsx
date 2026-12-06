@@ -4,11 +4,9 @@ import { formatUnits } from "viem";
 import { api, type ControlReport } from "../lib/api.ts";
 import { useAccount } from "wagmi";
 import { explorerAddr, vaultOwnerAction } from "../lib/chain.ts";
-import { Copy, Err, short, useAction, useNow } from "../lib/ui.tsx";
+import { Copy, Err, Link, short, useAction, useNow } from "../lib/ui.tsx";
 
 const ADAPTER_NAMES: Record<string, string> = {};
-const KEEPER_NAMES: Record<string, string> = {};
-
 function Addr({ a }: { a: string }) {
   return (
     <span className="sec-addr">
@@ -69,6 +67,11 @@ function OwnerActions({ vault: v, now, onDone }: { vault: ControlReport["vault"]
 export function ControlPanel() {
   const [r, setR] = useState<ControlReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // the desk's server key, to show (live) that it isn't one of the Safe's signers
+  const [serverKey, setServerKey] = useState<string | null>(null);
+  useEffect(() => {
+    api.config().then((c) => setServerKey(c.relayer?.address ?? null), () => {});
+  }, []);
   const now = useNow();
   useEffect(() => {
     let alive = true;
@@ -97,12 +100,13 @@ export function ControlPanel() {
   if (!r) return <p className="muted">Reading the contracts…</p>;
 
   const v = r.vault;
-  const allTeam = r.safe ? r.safe.signers.every((s) => s.team) : false;
+  // named the desk's relayer only when it is: the keeper can be changed through the timelock
+  const keeperIsServer = !!serverKey && v.keeper.toLowerCase() === serverKey.toLowerCase();
   const ownerText =
     v.ownerKind === "timelock" && r.timelock
       ? `A timelock: every change waits ${Math.round(r.timelock.minDelay / 86400)} days in public, then anyone can execute it.`
       : v.ownerKind === "safe" && r.safe
-        ? `The team Safe: ${r.safe.threshold} of ${r.safe.signers.length} signatures for every change.`
+        ? `A Safe multisig: ${r.safe.threshold} of ${r.safe.signers.length} signatures for every change.`
         : v.ownerKind === "account"
           ? "A single team wallet for now. It moves to a Safe multisig, so changes will need several signers."
           : `A ${v.ownerKind}.`;
@@ -134,6 +138,9 @@ export function ControlPanel() {
           <p>The owner can only change the burn route (behind the vault's own 2-day wait), the keeper and the owner. It can't move fees anywhere else.</p>
           <Addr a={v.owner} />
           <OwnerActions vault={v} now={now} onDone={() => api.control().then(setR, () => {})} />
+          <p className="small">
+            <Link to="/safe">Safe multisig: proposals and approvals →</Link>
+          </p>
           {v.pendingOwner && (
             <p className="warn-text small">
               Ownership handover pending to <Addr a={v.pendingOwner} />
@@ -143,26 +150,53 @@ export function ControlPanel() {
 
         <div className="ctl-card">
           <span className="ctl-k mono">KEEPER (RUNS BURNS)</span>
-          <b>{v.keeperKind === "safe" && r.safe ? `The team Safe, ${r.safe.threshold} of ${r.safe.signers.length}` : (KEEPER_NAMES[v.keeper.toLowerCase()] ?? (v.keeperKind === "account" ? "The desk's relayer key" : `A ${v.keeperKind}`))}</b>
+          <b>
+            {v.keeperKind === "safe" && r.safe
+              ? `The Safe multisig, ${r.safe.threshold} of ${r.safe.signers.length}`
+              : keeperIsServer
+                ? "The desk's relayer key"
+                : v.keeperKind === "account"
+                  ? "A single wallet"
+                  : `A ${v.keeperKind}`}
+          </b>
           <p>
             {v.keeperKind === "safe"
               ? "Burns need the Safe's signatures, and every burn must send at least its minimum to the burn address or it reverts."
-              : "The desk's server runs the burns with this key. Every burn must send at least its minimum to the burn address or it reverts, so the key can't take the fees anywhere else."}
+              : keeperIsServer
+                ? "The desk's server runs the burns with this key. Every burn must send at least its minimum to the burn address or it reverts, so the key can't take the fees anywhere else."
+                : "This wallet runs the burns. Every burn must send at least its minimum to the burn address or it reverts, so it can't take the fees anywhere else."}
           </p>
           <Addr a={v.keeper} />
         </div>
 
         {r.safe && (
           <div className="ctl-card ctl-wide">
-            <span className="ctl-k mono">SAFE SIGNERS · {r.safe.threshold} OF {r.safe.signers.length}</span>
+            <span className="ctl-k mono">
+              SAFE MULTISIG · {r.safe.threshold} OF {r.safe.signers.length} SIGNATURES
+            </span>
+            <b>No single key can change the fee vault.</b>
             <ul className="ctl-signers">
-              {r.safe.signers.map((s) => (
+              {r.safe.signers.map((s, i) => (
                 <li key={s.address}>
-                  <Addr a={s.address} /> <span className={`ctl-tag ${s.team ? "team" : "ext"}`}>{s.team ? "team" : "independent"}</span>
+                  <span className="muted small">Signer {i + 1}</span> <Addr a={s.address} />
                 </li>
               ))}
             </ul>
-            {allTeam && <p className="muted small">All signers are held by the team today. Adding independent signers is the next step; it will show here, and as a Safe transaction, when it happens.</p>}
+            <ul className="ctl-facts">
+              <li>
+                Every change needs {r.safe.threshold} of these {r.safe.signers.length} signatures. Each approval is recorded on the Safe itself, so anyone can see who signed what.
+              </li>
+              {v.ownerKind === "timelock" && r.timelock && r.timelock.minDelay > 0 && (
+                <li>Even with every signature, a change waits {Math.round(r.timelock.minDelay / 86400)} days in public before anyone can run it.</li>
+              )}
+              <li>No signer can touch deal funds (the escrow has no owner) or withdraw fees (the vault can only buy ${PLATFORM_TOKEN.symbol} and burn it).</li>
+              {serverKey &&
+                (r.safe.signers.some((s) => s.address.toLowerCase() === serverKey.toLowerCase()) ? (
+                  <li className="warn-text">One of the signers is the desk's server key.</li>
+                ) : (
+                  <li>None of the signers is the desk's server key, so a breach of the server can't sign.</li>
+                ))}
+            </ul>
             <Addr a={r.safe.address} />
           </div>
         )}

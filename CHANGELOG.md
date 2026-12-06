@@ -2,6 +2,14 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-06: locked-token sales, and the Safe for the fee vault
+
+- **Locked-token OTC is live.** A seller can attach an unlock schedule to a sell request: the tokens unlock evenly from the deal's start to its end date, and none can be claimed before the cliff. The buyer pays through [`LockedOtc`](https://elysium.kinetiq.xyz/explorer/address/0x9B1E1f1bC1a9997D9cC2CfC24AaF921d8c2eFe21), and the tokens settle into a contract made for that one deal, which releases them to the buyer as they unlock. Nobody, us included, can move them early. If the seller never delivers, the buyer reclaims the payment after the deadline. Positions are on [/locks](https://ombriq.com/locks).
+- **A Safe multisig and timelock for the fee vault are deployed:** a 2-of-3 [Safe](https://elysium.kinetiq.xyz/explorer/address/0x44A15bD86734a0CC8876E5E07686f890d9110030) and a [`FeeTimelock`](https://elysium.kinetiq.xyz/explorer/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022) with that Safe as its only proposer. Once the vault is handed over, every change to it needs two signatures and then waits 2 days in public. Until the handover runs, the vault owner is still the single wallet `0x3f09…4beF`; /security shows which is true at any moment, read from the chain.
+- **/safe** builds and checks Safe transactions in the browser. Each call is decoded and labelled, and anything that could take over the Safe (modules, guards, owner changes, delegatecalls) is refused before anyone signs.
+- The desk now refuses a request for an address with no token contract, and accepts only quotes whose terms the escrow would take.
+- The SDK and autopilot skip locked sales, and the SDK checks a token supports permit before it offers veil delivery.
+
 ## 2026-12-05: stock fees burn $OMBR
 
 - **The stocks desk feeds the burn:** a new `OtcEscrow` on HyperEVM at [`0xa6a2…e022`](https://hyperevmscan.io/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022), the same build, pays its HYPE and USDC fees to a fee wallet the server holds. Every 10 minutes the server sells the USDC for HYPE on Hyperliquid's HYPE/USDC book, bridges the HYPE to Elysium and sends it to the `BuyBurnVault`, which buys $OMBR and burns it. KNTQ fees there are still burned as KNTQ at settlement. The old HyperEVM escrow is retired; it held nothing.

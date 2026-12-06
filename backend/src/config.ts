@@ -37,6 +37,10 @@ export interface Config {
   /** the fee vault (BuyBurnVault) and the timelock that owns it, when deployed */
   feeVault: Address | null;
   timelock: Address | null;
+  /** the Safe multisig: the timelock's proposer (TEAM_SAFE_ADDRESS), shown on the control panel and /safe */
+  teamSafe: Address | null;
+  /** LockedOtc on Elysium (LOCKED_OTC_ADDRESS): sell requests can lock the tokens for the buyer once it is set */
+  lockedOtc: Address | null;
   /**
    * How the server's own Elysium transactions (veil-delivery deposits, burns) and the transactions it relays for
    * wallets reach the chain: "inbox" signs them and posts them into Elysium's inbox on HyperEVM (paying that
@@ -143,6 +147,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     privateRoomMin: ((v) => (v && /^\d+$/.test(v) && v !== "0" ? v : null))((env.PRIVATE_ROOM_MIN ?? env.PLATFORM_TOKEN_DISCOUNT_MIN ?? "1000000").replace(/[,_\s]/g, "")),
     feeVault: addr(env.FEE_VAULT_ADDRESS),
     timelock: addr(env.TIMELOCK_ADDRESS),
+    teamSafe: addr(env.TEAM_SAFE_ADDRESS),
+    lockedOtc: addr(env.LOCKED_OTC_ADDRESS),
     send: {
       mode: mode === "direct" ? "direct" : "inbox",
       hyperEvmRpcUrl: env.HYPEREVM_RPC_URL ?? HYPEREVM.rpcUrl,

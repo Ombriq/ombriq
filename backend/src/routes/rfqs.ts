@@ -8,6 +8,7 @@ import { hashToken, isB64, newId, newToken, tokenMatches } from "../secrets.ts";
 import { dealId, termsToJson, TermsSchema } from "../terms.ts";
 import { BadRequest, bearer, type Ctx } from "./context.ts";
 import { deskById } from "../desks.ts";
+import { DealLockSchema, LockPlanSchema, lockProblems, type DealLock } from "../locked.ts";
 
 const MIN_REPLY = 15 * 60;
 const MAX_REPLY = 24 * 60 * 60;
@@ -17,7 +18,9 @@ const MAX_QUOTES_PER_RFQ = 100;
 const MAX_CIPHERTEXT_B64 = 4096;
 
 export function rfqRoutes(app: Hono, x: Ctx) {
-  const { cfg, db, now, rfq, quoteCount, escrowOf, fillsOf, pub, payTokenFor, tokenMeta, cardHost, receiptFor, isHash, ensureVsDex, desks, primary, deskOf, room, roomPass } = x;
+  const { cfg, db, deps, now, rfq, quoteCount, escrowOf, fillsOf, pub, payTokenFor, tokenMeta, cardHost, receiptFor, isHash, ensureVsDex, desks, primary, deskOf, room, roomPass } = x;
+  /** a deal's lock, as stored with its answer (null for an ordinary deal) */
+  const lockOf = (q: { lock_json?: string | null } | undefined | null): DealLock | null => (q?.lock_json ? (JSON.parse(q.lock_json) as DealLock) : null);
   /** Public activity, except for private-room postings: the feed and the live notices never show them. */
   const activity = {
     add: (e: Parameters<typeof x.activity.add>[0]) => {
@@ -48,6 +51,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       chainId: z.number().int().positive().optional(),
       /** the private room: only makers holding enough of the platform token see it */
       private: z.boolean().optional(),
+      /** a locked sale: the buyer gets the tokens on this schedule (LockedOtc), counted from when the deal is made */
+      lock: LockPlanSchema.optional(),
     })
     .refine((v) => v.amount || (v.side === "buy" && v.sizeUsd), "give amount (token base units); buy bids may give sizeUsd instead");
 
@@ -59,12 +64,23 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     // the escrow refuses deals where the token is paid for in itself (e.g. KNTQ for KNTQ)
     if (getAddress(body.token) === payToken) throw new BadRequest("Pick a different payment currency than the token you're trading.");
     if (body.private && !room.enabled) throw new BadRequest("the private room isn't open on this desk");
+    // a token address with no contract can never be deposited (the escrow refuses it), so the request could never
+    // settle. A failed read lets it through: the escrow still refuses at deposit, nobody can lose funds to it.
+    if (deps.readToken) {
+      const info = await deps.readToken(getAddress(body.token), desk.chainId).catch(() => null);
+      if (info && !info.isContract) throw new BadRequest(`There's no token contract at ${getAddress(body.token)} on ${desk.name}.`);
+    }
+    if (body.lock) {
+      if (!cfg.lockedOtc || desk !== primary) throw new BadRequest("locked sales aren't open on this desk");
+      if (body.side !== "sell") throw new BadRequest("only a sell request can lock the tokens for the buyer");
+      if (!body.amount) throw new BadRequest("a locked sale needs a fixed amount");
+    }
     const id = newId();
     const manageToken = newToken();
     const t = now();
     db.prepare(
-      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id, private)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id, private, lock_cliff, lock_end)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       body.side,
@@ -81,6 +97,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       // the primary desk's postings keep chain_id null, as every posting made before HyperEVM has it
       desk === primary ? null : desk.chainId,
       body.private ? 1 : 0,
+      body.lock ? body.lock.cliffSeconds : null,
+      body.lock ? body.lock.endSeconds : null,
     );
     activity.add({ kind: "posted", ref: id, rfqId: id, side: body.side, token: getAddress(body.token), payToken, amount: body.amount ?? null, sizeUsd: body.sizeUsd ?? null, at: t });
     // The manage token is shown once. The share link carries no secret: the other side only needs the id.
@@ -214,7 +232,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     );
   });
 
-  const Accept = z.object({ quoteId: z.string().min(1), terms: TermsSchema });
+  const Accept = z.object({ quoteId: z.string().min(1), terms: TermsSchema, lock: DealLockSchema.optional() });
 
   /** The poster picks an answer and fixes the on-chain terms both sides will deposit against. */
   app.post("/rfqs/:id/accept", async (c) => {
@@ -224,7 +242,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     if (r.status !== "open") return c.json({ error: `rfq is ${r.status}` }, 409);
     if (now() > r.expires_at + ACCEPT_GRACE) return c.json({ error: "acceptance window has passed" }, 409);
 
-    const { quoteId, terms } = Accept.parse(await c.req.json());
+    const { quoteId, terms, lock } = Accept.parse(await c.req.json());
     const q = db.prepare("SELECT * FROM quotes WHERE id = ? AND rfq_id = ?").get(quoteId, r.id) as unknown as
       | QuoteRow
       | undefined;
@@ -243,12 +261,38 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     if (terms.deadline <= BigInt(now() + 60)) problems.push("terms.deadline must be at least 60s away");
     if (terms.deadline > BigInt(now() + MAX_DEAL_WINDOW)) problems.push("terms.deadline is more than 7 days away");
     if (terms.buyer === terms.seller) problems.push("buyer and seller must differ");
+    // the escrow's own rules (OtcEscrow._validate): terms that break them could never be deposited into, and the
+    // request would be stuck as accepted
+    const zeroAddr = "0x0000000000000000000000000000000000000000";
+    if (terms.buyer === zeroAddr || terms.seller === zeroAddr || terms.sellerPayout === zeroAddr) problems.push("terms.buyer, seller and sellerPayout must be real addresses");
+    if (terms.amount <= 0n || terms.price <= 0n) problems.push("terms.amount and terms.price must be above 0");
+    // the relayer fee must leave the seller something even at the escrow's highest fee (2.5%)
+    if (terms.relayerFee + (terms.price * 250n) / 10_000n >= terms.price) problems.push("terms.relayerFee leaves the seller nothing");
     // A party naming itself as referrer would take back half the protocol fee. The contract can't stop a
     // second wallet, but the obvious self-referral is refused here.
     const zero = "0x0000000000000000000000000000000000000000";
     if (terms.referrer !== zero && [terms.buyer, terms.seller, terms.sellerPayout].includes(terms.referrer))
       problems.push("terms.referrer can't be the buyer, the seller or the seller's payout address");
+    // a locked sale pays into its own lock (the box LockedOtc makes for it) with the salt of its schedule
+    const plan = r.lock_end ? { cliffSeconds: r.lock_cliff ?? 0, endSeconds: r.lock_end } : null;
+    if (plan) {
+      if (!cfg.lockedOtc) problems.push("locked sales aren't open on this desk");
+      else if (!lock) problems.push("a locked sale needs its lock");
+      else if (!deps.lockBoxAddress) problems.push("locked sales aren't open on this desk");
+      else {
+        // the box comes from LockedOtc itself, not from the request
+        const box = await deps.lockBoxAddress(lock).catch(() => null);
+        if (!box) problems.push("couldn't read LockedOtc to check the lock; try again in a moment");
+        else problems.push(...lockProblems(plan, lock, terms, box, now()));
+      }
+    } else {
+      if (lock) problems.push("this request has no lock");
+    }
+    // LockedOtc itself never takes part in a deal: whatever reached it would be stuck there
+    if (cfg.lockedOtc && [terms.buyer, terms.seller, terms.sellerPayout, terms.referrer].includes(cfg.lockedOtc))
+      problems.push("LockedOtc can't be a party to a deal");
     if (problems.length) return c.json({ error: "invalid terms", problems }, 400);
+    const lockJson = plan && lock ? JSON.stringify(lock) : null;
 
     const id = dealId(terms);
     const termsJson = JSON.stringify(termsToJson(terms));
@@ -268,8 +312,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
         .run(complete ? "accepted" : "open", first ? 1 : 0, q.id, first ? 1 : 0, id, first ? 1 : 0, termsJson, first ? 1 : 0, desk.escrow, r.id);
       if (Number(res.changes) !== 1) throw new Error("race");
       const won = db
-        .prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ? WHERE id = ? AND status = 'pending'")
-        .run(id, termsJson, desk.escrow, q.id);
+        .prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ?, lock_json = ? WHERE id = ? AND status = 'pending'")
+        .run(id, termsJson, desk.escrow, lockJson, q.id);
       if (Number(won.changes) !== 1) throw new Error("race");
       if (complete) db.prepare("UPDATE quotes SET status = 'rejected' WHERE rfq_id = ? AND status = 'pending'").run(r.id);
       db.exec("COMMIT");
@@ -278,7 +322,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       return c.json({ error: "rfq is no longer open" }, 409);
     }
     activity.add({ kind: "accepted", ref: id, rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: terms.amount.toString(), sizeUsd: null, at: now() });
-    return c.json({ dealId: id, terms: termsToJson(terms), escrow: desk.escrow, chainId: desk.chainId, quoteId: q.id, complete });
+    return c.json({ dealId: id, terms: termsToJson(terms), escrow: desk.escrow, chainId: desk.chainId, quoteId: q.id, complete, lock: plan ? (lock ?? null) : null });
   });
 
   /** The poster re-reads the accepted deal (e.g. after reopening their key link). */
@@ -293,6 +337,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       terms: JSON.parse(r.terms_json),
       escrow: escrowOf(r, deskOf(r)),
       chainId: deskOf(r).chainId,
+      lock: lockOf(r.accepted_quote_id ? (db.prepare("SELECT lock_json FROM quotes WHERE id = ?").get(r.accepted_quote_id) as { lock_json: string | null } | undefined) : null),
     });
   });
 
@@ -315,6 +360,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
         terms: q.terms_json ? JSON.parse(q.terms_json) : null,
         settleTx: q.settle_tx ?? null,
         escrow: escrowOf(q, deskOf(r)),
+        lock: lockOf(q),
       })),
     });
   });
@@ -374,6 +420,26 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       terms: won ? JSON.parse(q.terms_json ?? r.terms_json ?? "null") : null,
       escrow: won ? escrowOf(q.escrow ? q : r, deskOf(r)) : deskOf(r).escrow,
       chainId: deskOf(r).chainId,
+      lock: won ? lockOf(q) : null,
     });
+  });
+
+  /**
+   * A wallet's locked positions: deals made on this desk where it is the beneficiary, listed only once paid in
+   * (the position then exists on LockedOtc, in public). Each is read from the contract, not from our database.
+   */
+  app.get("/locks", async (c) => {
+    const who = c.req.query("beneficiary") ?? "";
+    if (!isAddress(who)) return c.json({ error: "give ?beneficiary=0x…" }, 400);
+    if (!cfg.lockedOtc || !deps.readLock) return c.json({ lockedOtc: null, positions: [] });
+    const rows = db
+      .prepare("SELECT deal_id, rfq_id, lock_json FROM quotes WHERE lock_json IS NOT NULL AND json_extract(lock_json, '$.beneficiary') = ? ORDER BY created_at DESC LIMIT 100")
+      .all(getAddress(who)) as { deal_id: string; rfq_id: string; lock_json: string }[];
+    const read = await Promise.all(rows.map((row) => deps.readLock!(row.deal_id as Hex).then((p) => (p ? { row, p } : null), () => null)));
+    const positions = read
+      // not paid in yet (no box), not readable, or handed to another wallet since: nothing to show for this one
+      .filter((x): x is NonNullable<typeof x> => !!x && x.p.beneficiary.toLowerCase() === who.toLowerCase())
+      .map(({ row, p }) => ({ ...p, dealId: row.deal_id, rfqId: row.rfq_id, amount: p.amount.toString(), claimed: p.claimed.toString(), claimable: p.claimable.toString() }));
+    return c.json({ lockedOtc: cfg.lockedOtc, positions });
   });
 }

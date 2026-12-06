@@ -78,6 +78,8 @@ type Posting = {
   expiresAt: number;
   partial?: boolean;
   filledAmount?: string | null;
+  /** a locked sale: paid through LockedOtc, which the autopilot can't do */
+  lock?: unknown;
 };
 
 type Answer = { key: string; rfqId: string; amount: bigint; state: "waiting" | "accepted" | "settled" | "dropped" };
@@ -304,6 +306,10 @@ export class Autopilot {
         if (he ? p.chainId !== he.chainId : this.deps.hyperEvm && p.chainId === this.deps.hyperEvm.chainId) continue; // another chain's posting
         if ((p.side ?? "buy") !== want || getAddress(p.token) !== token || p.status !== "open" || p.expiresAt <= now) continue;
         if (answered.has(p.id)) continue;
+        if (p.lock) {
+          report.skipped.push(`posting ${p.id}: a locked sale (paid through LockedOtc), which the autopilot doesn't take part in`);
+          continue;
+        }
         const burnToken = this.deps.burnToken ?? null;
         const pt = p.payToken === zeroAddress ? zeroAddress : getAddress(p.payToken);
         const pay: "HYPE" | "KNTQ" | "USDC" | "PLATFORM" | null = he

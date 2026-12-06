@@ -7,6 +7,7 @@ import { saved } from "../lib/store.ts";
 import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
 import { Err, fmtAmount, fmtLeft, navigate, Pill, short, useAction, useNow } from "../lib/ui.tsx";
 import { toast } from "../lib/toast.tsx";
+import { describeLock } from "../lib/locked.ts";
 
 /** /rfq/:id on a sell listing: a buyer answers with a sealed bid. */
 export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: TokenInfo }) {
@@ -69,6 +70,12 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
           <dd className="mono">{rfq.token}</dd>
           <dt>Seller wants</dt>
           <dd>{pay.symbol}</dd>
+          {rfq.lock && (
+            <>
+              <dt>Locked</dt>
+              <dd>You get the tokens on a schedule: {describeLock(rfq.lock)}, counted from the deal. A contract holds them until they unlock.</dd>
+            </>
+          )}
           <dt>Quotes so far</dt>
           <dd>{rfq.quoteCount}</dd>
           {rfq.note && (
@@ -94,7 +101,7 @@ export function BuyerAnswer({ rfq, tok, pay }: { rfq: Rfq; tok: TokenInfo; pay: 
           </div>
 
           {wallet ? (
-            <p className="muted">You'll pay from {short(wallet)} and receive the tokens there.</p>
+            <p className="muted">You'll pay from {short(wallet)} and receive the tokens there{rfq.lock ? ", as they unlock" : ""}.</p>
           ) : (
             <button type="button" className="btn" onClick={() => connect.run()} disabled={connect.busy}>
               Connect wallet

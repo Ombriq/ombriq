@@ -1,9 +1,9 @@
 /**
  * Who controls what, read live from the chain: the escrow (no owner), the fee vault's owner and keeper,
- * the team Safe's signers and threshold, the timelock in front of the vault (when there is one) and every
+ * the Safe multisig's signers and threshold, the timelock in front of the vault (when there is one) and every
  * change it has queued, the burn route, and what the vault holds. Nothing here comes from our database.
  */
-import { decodeEventLog, getAddress, parseAbi, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
+import { decodeEventLog, getAddress, keccak256, parseAbi, toHex, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
 
 const SCHEDULED_ABI = parseAbi(["event CallScheduled(bytes32 indexed id, uint256 indexed index, address target, uint256 value, bytes data, bytes32 predecessor, uint256 delay)"]);
 
@@ -18,8 +18,9 @@ const VAULT_ABI = parseAbi([
   "function balances() view returns (uint256 hype, uint256 quote)",
 ]);
 const SAFE_ABI = parseAbi(["function getThreshold() view returns (uint256)", "function getOwners() view returns (address[])", "function VERSION() view returns (string)"]);
-const TL_ABI = parseAbi(["function getMinDelay() view returns (uint256)", "function isOperationPending(bytes32) view returns (bool)", "function getTimestamp(bytes32) view returns (uint256)"]);
+const TL_ABI = parseAbi(["function hasRole(bytes32 role, address account) view returns (bool)", "function getMinDelay() view returns (uint256)", "function isOperationPending(bytes32) view returns (bool)", "function getTimestamp(bytes32) view returns (uint256)"]);
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+const PROPOSER_ROLE = keccak256(toHex("PROPOSER_ROLE"));
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 
 /** What each queued call does, for the known vault and timelock functions. */
@@ -56,7 +57,7 @@ export interface ControlReport {
     holds: { hype: string; kntq: string };
     totalBurned: string;
   };
-  safe: { address: Address; threshold: number; signers: { address: Address; team: boolean }[]; version: string | null } | null;
+  safe: { address: Address; threshold: number; signers: { address: Address }[]; version: string | null } | null;
   timelock: { address: Address; minDelay: number; queued: QueuedChange[]; queuedKnown: boolean } | null;
   burnedAtDead: string | null;
   updatedAt: number;
@@ -67,8 +68,8 @@ export interface ControlDeps {
   vault: Address;
   escrow: Address | null;
   token: Address | null;
-  /** signers the team holds, labelled honestly as team on the page */
-  teamSigners: Address[];
+  /** the Safe multisig (TEAM_SAFE_ADDRESS): shown as the vault's Safe when it is the proposer of the timelock that owns the vault */
+  teamSafe?: Address | null;
   /** CallScheduled ids of a timelock (e.g. from the explorer's logs); queued changes are checked on-chain */
   scheduledIds?: (timelock: Address) => Promise<{ id: Hex; target: Address; data: Hex }[]>;
   /** how long a page view waits for the timelock queue (default 8 s) */
@@ -85,14 +86,13 @@ async function kindOf(client: PublicClient, a: Address): Promise<"safe" | "timel
   return isTl ? "timelock" : "contract";
 }
 
-async function readSafe(client: PublicClient, a: Address, team: Address[]) {
+async function readSafe(client: PublicClient, a: Address) {
   const [threshold, owners, version] = await Promise.all([
     client.readContract({ address: a, abi: SAFE_ABI, functionName: "getThreshold" }),
     client.readContract({ address: a, abi: SAFE_ABI, functionName: "getOwners" }),
     client.readContract({ address: a, abi: SAFE_ABI, functionName: "VERSION" }).catch(() => null),
   ]);
-  const teamSet = new Set(team.map((t) => t.toLowerCase()));
-  return { address: a, threshold: Number(threshold), signers: owners.map((o) => ({ address: getAddress(o), team: teamSet.has(o.toLowerCase()) })), version };
+  return { address: a, threshold: Number(threshold), signers: owners.map((o) => ({ address: getAddress(o) })), version };
 }
 
 export async function readControl(d: ControlDeps): Promise<ControlReport> {
@@ -112,8 +112,13 @@ export async function readControl(d: ControlDeps): Promise<ControlReport> {
   const [ownerKind, keeperKind] = await Promise.all([kindOf(c, owner), kindOf(c, keeper)]);
 
   // the Safe behind the vault: the owner itself, or the keeper when a timelock owns the vault
-  const safeAddr = ownerKind === "safe" ? owner : keeperKind === "safe" ? keeper : null;
-  const safe = safeAddr ? await readSafe(c, safeAddr, d.teamSigners) : null;
+  let safeAddr = ownerKind === "safe" ? owner : keeperKind === "safe" ? keeper : null;
+  // or the Safe that proposes to the timelock owning the vault (checked on the timelock, not taken on trust)
+  if (!safeAddr && ownerKind === "timelock" && d.teamSafe) {
+    const proposes = await c.readContract({ address: owner, abi: TL_ABI, functionName: "hasRole", args: [PROPOSER_ROLE, d.teamSafe] }).catch(() => false);
+    if (proposes) safeAddr = d.teamSafe;
+  }
+  const safe = safeAddr ? await readSafe(c, safeAddr) : null;
 
   let timelock: ControlReport["timelock"] = null;
   if (ownerKind === "timelock") {
@@ -193,7 +198,24 @@ export const memoryScanStore = (): ScanStore => {
  * reads blocks not yet scanned, at most `maxChunks` ranges; until it has caught up with the chain head
  * it throws, so the caller reports the queue as unknown instead of showing a partial one.
  */
-export function rpcScheduled(nodes: LogsClient[], fromBlock: bigint, opts: { span?: bigint; maxChunks?: number; store?: ScanStore; callMs?: number; budgetMs?: number } = {}) {
+/**
+ * The block a contract was created in: a binary search on its code at past blocks (the node must serve historical
+ * state, as Elysium's does). Scanning a contract's logs from here instead of block 0 saves millions of blocks.
+ */
+export async function creationBlock(c: { getCode(a: { address: Address; blockNumber?: bigint }): Promise<Hex | undefined>; getBlockNumber(): Promise<bigint> }, address: Address): Promise<bigint> {
+  let hi = await c.getBlockNumber();
+  if (!(await c.getCode({ address, blockNumber: hi }))) throw new Error(`no contract at ${address}`);
+  let lo = 0n;
+  // invariant: no code at lo - 1 (or lo is 0), code at hi
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n;
+    if (await c.getCode({ address, blockNumber: mid })) hi = mid;
+    else lo = mid + 1n;
+  }
+  return hi;
+}
+
+export function rpcScheduled(nodes: LogsClient[], fromBlock: bigint | ((tl: Address) => Promise<bigint>), opts: { span?: bigint; maxChunks?: number; store?: ScanStore; callMs?: number; budgetMs?: number } = {}) {
   const span = opts.span ?? 1_000n;
   const maxChunks = opts.maxChunks ?? 50;
   const store = opts.store ?? memoryScanStore();
@@ -216,7 +238,7 @@ export function rpcScheduled(nodes: LogsClient[], fromBlock: bigint, opts: { spa
     };
     const head = await ask("eth_blockNumber", (c) => c.getBlockNumber());
     const saved = store.get(key);
-    let from = saved ? BigInt(saved.scanned) + 1n : fromBlock;
+    let from = saved ? BigInt(saved.scanned) + 1n : typeof fromBlock === "function" ? await fromBlock(tl) : fromBlock;
     const got = [...(saved?.found ?? [])];
     for (let i = 0; from <= head; i++) {
       if (i >= maxChunks || Date.now() > deadline) throw new Error(`still indexing the timelock queue (block ${from} of ${head})`);

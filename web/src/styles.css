@@ -6271,8 +6271,6 @@ html, body { overflow-x: clip; }
 .ctl-signers, .ctl-queue { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 6px; }
 .ctl-signers li, .ctl-queue li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ctl-tag { font: 600 10px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; }
-.ctl-tag.team { color: #ffbd66; border: 1px solid rgb(240 196 142 / 0.4); }
-.ctl-tag.ext { color: #3ddc84; border: 1px solid rgb(122 211 138 / 0.4); }
 @media (max-width: 700px) { .ctl-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- one header everywhere: grouped menus ---------- */
@@ -6610,3 +6608,29 @@ html, body { overflow-x: clip; }
   width: auto;
   flex: 0 0 auto;
 }
+
+/* ---------- Safe multisig (/safe) ---------- */
+.safe-page .safe-card { display: grid; gap: 12px; margin: 14px 0; }
+.safe-card textarea { width: 100%; padding: 10px 12px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 8px; color: var(--text); font: 13px/1.5 var(--mono); resize: vertical; }
+.safe-card label { display: grid; gap: 6px; }
+.safe-lines { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 15px; }
+.safe-owners { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.safe-owners li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ctl-tag.safe-tag.ok { color: #3ddc84; border: 1px solid rgb(122 211 138 / 0.4); }
+.ctl-tag.safe-tag.wait { color: var(--muted); border: 1px solid var(--line-2); }
+.safe-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; line-height: 1.6; }
+.safe-steps li::marker { color: var(--muted); }
+.safe-steps li.done::marker { color: #3ddc84; }
+.safe-card .seg { flex-wrap: wrap; }
+
+/* ---------- locked tokens (/locks, deal panel) ---------- */
+.locks-page .lock-card { display: grid; gap: 10px; margin: 12px 0; }
+.lock-state { display: grid; gap: 8px; margin: 10px 0; }
+.safe-call { display: grid; gap: 4px; }
+.safe-call.danger > span { color: var(--err); }
+.safe-call.unknown > span { color: var(--warn); }
+.safe-call details summary { cursor: pointer; }
+.safe-call details .kv { margin-top: 6px; }
+.safe-check { display: flex !important; gap: 10px; align-items: flex-start; font-size: 14px; }
+.safe-check input { margin-top: 3px; }
+.ctl-facts { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; color: var(--text); }

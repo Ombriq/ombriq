@@ -6,6 +6,7 @@ import { hashParams, sideOf, type BuyerBid, type Offer } from "../lib/sealed.ts"
 import { saved } from "../lib/store.ts";
 import { Copy, Pill, usePoll } from "../lib/ui.tsx";
 import { DealPanel } from "./DealPanel.tsx";
+import { boxFor, describeLock, LOCKED_OTC, lockedDealProblems, type DealLock } from "../lib/locked.ts";
 
 /**
  * /offer/:id#t=<quoteToken>[&g=<ghostKey>] — private page for an answer you sent:
@@ -23,6 +24,10 @@ export function SellerStatus({ id }: { id: string }) {
   const role = q.data ? (sideOf(q.data.rfq) === "buy" ? "seller" : "buyer") : null;
 
   // The poster builds the final terms. Check they match what we sent before depositing anything.
+  // a locked sale: the lock this deal must pay into, read from the site's own LockedOtc, never from the server
+  const dl = q.data?.lock ?? null;
+  const box = usePoll(() => (dl && LOCKED_OTC ? boxFor(dl) : Promise.resolve(null)), 60_000, [dl ? `${dl.beneficiary}:${dl.nonce}:${dl.start}:${dl.cliff}:${dl.end}` : null]);
+  const boxPending = !!dl && !!LOCKED_OTC && !box.data;
   const mismatch = useMemo(() => {
     if (!terms || !mine || !role) return [];
     const out: string[] = [];
@@ -35,10 +40,23 @@ export function SellerStatus({ id }: { id: string }) {
       if (terms.relayerFee !== BigInt(o.relayerFee)) out.push("relayer fee");
     } else {
       const b = mine.offer as BuyerBid;
-      if (terms.buyer !== getAddress(b.buyer)) out.push("buyer address");
+      const plan = q.data?.rfq.lock ?? null;
+      const lock = q.data?.lock ?? null;
+      if (plan) {
+        // a locked sale: the tokens must go through LockedOtc to this wallet, on the schedule the listing showed
+        if (!lock) out.push("the lock is missing");
+        else {
+          if (!LOCKED_OTC) out.push("locked sales aren't open on this site");
+          else if (box.data) out.push(...lockedDealProblems(terms, lock, box.data, getAddress(b.buyer)));
+          if (lock.cliff - lock.start !== plan.cliffSeconds || lock.end - lock.start !== plan.endSeconds) out.push("the unlock schedule");
+        }
+      } else {
+        if (lock) out.push("a lock the listing didn't have");
+        if (terms.buyer !== getAddress(b.buyer)) out.push("buyer address");
+      }
     }
     return out;
-  }, [terms, mine, role]);
+  }, [terms, mine, role, q.data?.rfq.lock, q.data?.lock, box.data]);
 
   if (!token) return <p className="err">This key link is incomplete. Open the full link you saved after quoting.</p>;
   if (q.error && !q.data) return <p className="err">{q.error}</p>;
@@ -69,7 +87,11 @@ export function SellerStatus({ id }: { id: string }) {
       {terms && !mine && (
         <p className="muted">This browser has no copy of your original {noun}, so check the numbers below yourself before depositing.</p>
       )}
-      {terms && d.dealId && mismatch.length === 0 && <DealPanelWithEscrow escrow={d.escrow} dealId={d.dealId} terms={terms} role={role} ghostKey={ghostKey} rfqId={d.rfq.id} />}
+      {d.rfq.lock && <p className="small">Locked sale: you get the tokens on a schedule, {describeLock(d.rfq.lock)}, counted from the deal.</p>}
+      {terms && d.lock && boxPending && mismatch.length === 0 && (
+        <p className={box.error ? "err" : "muted"}>{box.error ? `Couldn't check the lock contract: ${box.error}` : "Checking the lock contract…"}</p>
+      )}
+      {terms && d.dealId && mismatch.length === 0 && !(d.lock && boxPending) && <DealPanelWithEscrow escrow={d.escrow} dealId={d.dealId} terms={terms} role={role} ghostKey={ghostKey} rfqId={d.rfq.id} lock={d.lock ?? null} />}
     </div>
   );
 }
@@ -81,6 +103,7 @@ function DealPanelWithEscrow({
   role,
   ghostKey,
   rfqId,
+  lock,
 }: {
   /** the deal's own escrow, from the server (null on servers that don't say) */
   escrow: Address | null | undefined;
@@ -89,10 +112,11 @@ function DealPanelWithEscrow({
   role: "buyer" | "seller";
   ghostKey?: Hex;
   rfqId?: string;
+  lock?: DealLock | null;
 }) {
   const cfg = usePoll(api.config, 60_000, []);
   if (!escrow && !cfg.data) return null;
   const on = escrow ?? cfg.data?.escrow;
   if (!on) return <p className="err">Trading isn't live yet: the server has no contract address configured.</p>;
-  return <DealPanel escrow={on} dealId={dealId} terms={terms} role={role} ghostKey={role === "seller" ? ghostKey : undefined} rfqId={rfqId} />;
+  return <DealPanel escrow={on} dealId={dealId} terms={terms} role={role} ghostKey={role === "seller" ? ghostKey : undefined} rfqId={rfqId} lock={lock} />;
 }

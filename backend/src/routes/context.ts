@@ -49,6 +49,8 @@ export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number;
     /** accepted fills so far, and (for a fixed size) how much of it they cover, in token base units */
     filled: fills.count,
     filledAmount: fills.amount,
+    /** a locked sale: the buyer gets the tokens on this schedule, counted from when the deal is made */
+    lock: r.lock_end ? { cliffSeconds: r.lock_cliff ?? 0, endSeconds: r.lock_end } : null,
   };
 }
 

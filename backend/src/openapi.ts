@@ -105,6 +105,14 @@ export const openapi = {
             encPubKey: { type: "string" },
             note: { type: "string", maxLength: 280 },
             chainId: { type: "integer", description: "The desk's chain to trade on (/health → desks): Elysium (99901, default) for crypto, HyperEVM (999) for tokenized stocks. Deals settle on that chain's escrow" },
+            allowPartial: { type: "boolean", description: "Let several quotes fill a fixed amount, each fill its own deal" },
+            private: { type: "boolean", description: "Post in the private room: only makers holding enough of the platform token (/health → room) see it" },
+            lock: {
+              type: "object",
+              description: "A locked sale (side=sell with a fixed amount, Elysium only, when /health names lockedOtc): the buyer takes the tokens on this schedule, counted from the deal. Nothing before the cliff, then evenly until the end; what accrued since the start comes free at the cliff",
+              required: ["cliffSeconds", "endSeconds"],
+              properties: { cliffSeconds: { type: "integer", minimum: 0 }, endSeconds: { type: "integer", minimum: 86400, maximum: 315360000 } },
+            },
           },
         }),
         responses: {
@@ -117,7 +125,7 @@ export const openapi = {
       },
     },
     "/rfqs/{id}": {
-      get: { summary: "One bid (public view)", parameters: [idParam], responses: { 200: ok("Bid", { $ref: "#/components/schemas/Rfq" }), 404: err("Not found") } },
+      get: { summary: "One bid (public view). status is the poster's state (open, accepted, cancelled); quotes are taken only until expiresAt, so an open request past expiresAt takes no more quotes", parameters: [idParam], responses: { 200: ok("Bid", { $ref: "#/components/schemas/Rfq" }), 404: err("Not found") } },
     },
     "/rfqs/{id}/cancel": {
       post: { summary: "Cancel your bid", security: bearer, parameters: [idParam], responses: { 200: ok("Cancelled", { type: "object" }), 401: err("Wrong token"), 409: err("Not open") } },
@@ -144,7 +152,20 @@ export const openapi = {
         summary: "Accept one offer and fix the deal terms",
         security: bearer,
         parameters: [idParam],
-        requestBody: body({ type: "object", required: ["quoteId", "terms"], properties: { quoteId: { type: "string" }, terms: { $ref: "#/components/schemas/Terms" } } }),
+        requestBody: body({
+          type: "object",
+          required: ["quoteId", "terms"],
+          properties: {
+            quoteId: { type: "string" },
+            terms: { $ref: "#/components/schemas/Terms" },
+            lock: {
+              type: "object",
+              description: "Required on a locked sale, refused otherwise. terms.buyer must be LockedOtc.boxAddress(beneficiary, lock, nonce) and terms.salt LockedOtc.lockSalt(beneficiary, lock, nonce); start within 10 minutes of now, cliff and end as the request's schedule; the beneficiary is the buyer's own wallet. The buyer then pays with LockedOtc.pay(terms, lock, nonce)",
+              required: ["beneficiary", "start", "cliff", "end", "nonce"],
+              properties: { beneficiary: address, start: { type: "integer" }, cliff: { type: "integer" }, end: { type: "integer" }, nonce: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" } },
+            },
+          },
+        }),
         responses: {
           200: ok("Deal", { type: "object", properties: { dealId: { type: "string" }, terms: { $ref: "#/components/schemas/Terms" }, escrow: address, chainId: { type: "integer" } } }),
           400: err("Terms don't match the bid"),
@@ -223,6 +244,13 @@ export const openapi = {
         summary: "Live desk activity (a block posted, an encrypted quote sent, a deal accepted, a deal settled), public facts only: side, token, size, settlement tx. Never prices or addresses. Without `after`, returns only the current cursor",
         parameters: [{ name: "after", in: "query", required: false, schema: { type: "integer", minimum: 0 }, description: "The cursor from the previous call" }],
         responses: { 200: ok("{ cursor, events }", { type: "object" }) },
+      },
+    },
+    "/locks": {
+      get: {
+        summary: "A wallet's locked-token positions on this desk (deals where it is the beneficiary), each read from its lock contract on-chain: box, token, amount, schedule (start, cliff, end), claimed, claimable, settled, reclaimed. Listed only once the deal is paid in",
+        parameters: [{ name: "beneficiary", in: "query", required: true, schema: address }],
+        responses: { 200: ok("{ lockedOtc, positions }", { type: "object" }), 400: err("Not an address") },
       },
     },
     "/deals/{dealId}/state": {
@@ -382,7 +410,7 @@ export const openapi = {
           { name: "side", in: "query", required: false, schema: { type: "string", enum: ["buy", "sell"] } },
           { name: "usd", in: "query", required: false, schema: { type: "number", minimum: 1, maximum: 10000000 } },
         ],
-        responses: { 200: ok("Impact", { type: "object" }), 400: err("Bad address, side or size"), 404: err("No pool the desk uses for this token"), 502: err("Quote failed"), 503: err("Not configured") },
+        responses: { 200: ok("Impact", { type: "object" }), 400: err("Bad address, side or size"), 404: err("No pool the desk uses for this token"), 422: err("More than the pool can fill in one trade (tooLarge: true)"), 502: err("Quote failed"), 503: err("Not configured") },
       },
     },
     "/price/{token}": {
@@ -406,7 +434,7 @@ export const openapi = {
       get: {
         summary: "OHLC candles of a market's HyperCore spot market (live, around the clock)",
         parameters: [
-          { name: "symbol", in: "path", required: true, schema: { type: "string", example: "TSLA" } },
+          { name: "symbol", in: "path", required: true, schema: { type: "string", example: "EQTSLA" } },
           { name: "range", in: "query", required: false, schema: { type: "string", enum: ["1d", "5d", "1mo", "6mo", "1y"], default: "1d" } },
         ],
         responses: { 200: ok("Candles", { type: "object" }), 400: err("Bad range"), 404: err("Unknown market or no HyperCore market"), 502: err("Hyperliquid unreachable") },
@@ -414,7 +442,7 @@ export const openapi = {
     },
     "/rpc": {
       post: {
-        summary: "Elysium JSON-RPC for wallets: reads pass through; eth_sendRawTransaction of a desk transaction (escrow calls, approvals for the escrow, ArbSys withdrawEth, plain HYPE transfers) is checked and posted into Elysium's inbox on HyperEVM",
+        summary: "Elysium JSON-RPC for wallets: reads pass through; eth_sendRawTransaction of a desk transaction is checked and posted into Elysium's inbox on HyperEVM. Carried: escrow and fee vault calls, swapExactIn on Montra's router, approvals to the escrow, the router or LockedOtc, token transfers (funding and emptying a one-time wallet), LockedOtc.pay and a deal's own LockBox calls, approveHash and execTransaction on the desk's Safe, execute on the timelock, ArbSys withdrawEth, and plain HYPE transfers. Anything else is refused",
         requestBody: { content: { "application/json": { schema: { type: "object" } } } },
         responses: { 200: ok("JSON-RPC response", { type: "object" }), 429: err("Rate limited") },
       },

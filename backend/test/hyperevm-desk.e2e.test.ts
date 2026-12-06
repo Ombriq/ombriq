@@ -143,8 +143,14 @@ describe("HyperEVM desk (stocks) end to end", { skip: !canRun && "anvil or forge
     // what isn't on that desk is refused
     assert.match((await call("POST", "/rfqs", { token: stock, payToken: "PLATFORM", amount: "1", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey), chainId: B.id })).json.error, /HYPE, USDC, KNTQ/);
     assert.match((await call("POST", "/rfqs", { token: stock, payToken: "HYPE", amount: "1", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey), chainId: 5 })).json.error, /not chain 5/);
-    // and a posting without chainId is still the primary desk's
-    assert.equal((await call("GET", `/rfqs/${(await call("POST", "/rfqs", { token: stock, payToken: "HYPE", amount: "1", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey) })).json.id}`)).json.chainId, A.id);
+    // a posting without chainId is still the primary desk's (with a token that exists there: the stock only
+    // lives on HyperEVM, so posting it on the primary desk is refused, it could never settle)
+    const postOnPrimary = (token: Address) => call("POST", "/rfqs", { token, payToken: "HYPE", amount: "1", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey) });
+    assert.equal((await postOnPrimary(stock)).status, 400, "no token contract at that address on the primary desk");
+    const onA = createWalletClient({ chain: { ...chainB, id: A.id, rpcUrls: { default: { http: [url(A.port)] } } }, account: privateKeyToAccount(DEPLOYER), transport: http(url(A.port)) });
+    const { abi: tokAbi, bytecode: tokCode } = art("Mocks.sol", "MockToken");
+    const tokenA = getAddress((await createPublicClient({ transport: http(url(A.port)) }).waitForTransactionReceipt({ hash: await onA.deployContract({ abi: tokAbi, bytecode: tokCode, args: ["Elysium token", "ELY", 18] }) })).contractAddress!);
+    assert.equal((await call("GET", `/rfqs/${(await postOnPrimary(tokenA)).json.id}`)).json.chainId, A.id);
 
     // a sealed answer (the server never reads it), and the poster accepts with the terms both sides agreed
     const q = await call("POST", `/rfqs/${bid.json.id}/quotes`, { sellerEncPubKey: b64(nacl.box.keyPair().publicKey), nonce: b64(nacl.randomBytes(24)), ciphertext: b64(nacl.randomBytes(80)) });

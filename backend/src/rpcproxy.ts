@@ -13,7 +13,11 @@
  *  - `approve(escrow or router, amount)` on any token;
  *  - `transfer(to, amount)` on any token, with no value (funding a one-time wallet, moving tokens out of it);
  *  - `withdrawEth(destination)` on ArbSys (leaving Elysium for HyperEVM);
- *  - a plain HYPE transfer with no calldata, on at most 100,000 gas.
+ *  - a plain HYPE transfer with no calldata, on at most 100,000 gas;
+ *  - locked sales: `pay` on LockedOtc, `approve(LockedOtc, amount)` on any token, and a deal's own LockBox
+ *    (claim, reclaim, setBeneficiary, sweep), checked on-chain to be a box LockedOtc made for that deal;
+ *  - the Safe multisig: `approveHash` and `execTransaction` on the desk's Safe, and `execute` on the fee
+ *    vault's timelock (anyone may run a change once its wait is over).
  * Everything Elysium would drop without a word is refused before posting: a wrong chain, a contract creation,
  * a sender with code, a nonce out of turn, a fee cap the base fee could pass, too little HYPE, a call that
  * reverts. One send per sender at a time; a resent identical transaction answers with the same hash.
@@ -59,6 +63,55 @@ const MAX_TOKEN_CALL_GAS = 200_000n;
 const ARBSYS = parseAbi(["function withdrawEth(address destination) payable returns (uint256)"]);
 const MAX_PLAIN_GAS = 100_000n;
 const MAX_BATCH = 10;
+const LOCKED_OTC = parseAbi(["function pay((address,address,address,uint256,address,uint256,address,address,uint256,uint64,bytes32) t, (uint64,uint64,uint64) l, bytes32 nonce) payable returns (address)"]);
+const LOCK_BOX = parseAbi([
+  "function claim() returns (uint256)",
+  "function claimTo(address to) returns (uint256)",
+  "function reclaim((address,address,address,uint256,address,uint256,address,address,uint256,uint64,bytes32) t)",
+  "function reclaimTo((address,address,address,uint256,address,uint256,address,address,uint256,uint64,bytes32) t, address to)",
+  "function setBeneficiary(address to)",
+  "function sweep(address asset, address to)",
+]);
+const LOCK_BOX_READS = parseAbi(["function factory() view returns (address)", "function dealId() view returns (bytes32)"]);
+const LOCKED_OTC_READS = parseAbi(["function boxOf(bytes32) view returns (address)"]);
+const SAFE = parseAbi([
+  "function approveHash(bytes32 hashToApprove)",
+  "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)",
+]);
+const TIMELOCK = parseAbi(["function execute(address target, uint256 value, bytes payload, bytes32 predecessor, bytes32 salt) payable"]);
+
+/** The desk's other contracts a wallet may call through this RPC (each only for what the site sends it). */
+export interface DeskContracts {
+  lockedOtc?: Address | null;
+  safe?: Address | null;
+  timelock?: Address | null;
+}
+
+/** Is `data` one of a LockBox's own calls? (whether `to` is a real box is checked on-chain, see isLockBox) */
+export function isLockBoxCall(data: Hex | undefined): boolean {
+  if (!data || data === "0x") return false;
+  try {
+    decodeFunctionData({ abi: LOCK_BOX, data });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A box LockedOtc made: its factory is LockedOtc, and LockedOtc's record for its deal is this very address. */
+export async function isLockBox(client: Pick<PublicClient, "readContract">, box: Address, lockedOtc: Address): Promise<boolean> {
+  try {
+    const [factory, id] = await Promise.all([
+      client.readContract({ address: box, abi: LOCK_BOX_READS, functionName: "factory" }),
+      client.readContract({ address: box, abi: LOCK_BOX_READS, functionName: "dealId" }),
+    ]);
+    if (getAddress(factory) !== getAddress(lockedOtc)) return false;
+    const recorded = await client.readContract({ address: lockedOtc, abi: LOCKED_OTC_READS, functionName: "boxOf", args: [id] });
+    return getAddress(recorded) === getAddress(box);
+  } catch {
+    return false;
+  }
+}
 
 export class RpcError extends Error {
   code: number;
@@ -84,6 +137,8 @@ export interface RpcProxyDeps {
   router?: () => Address | null;
   /** the desk's fee vault, so its owner can accept ownership, apply a queued burn route or hand it to a Safe */
   feeVault?: Address | null;
+  /** LockedOtc, the desk's Safe and the vault's timelock: what locked sales and the Safe page send */
+  contracts?: DeskContracts;
   /** null: sends are refused (no relayer key) */
   post: PostSigned | null;
   nowMs?: () => number;
@@ -95,6 +150,7 @@ export function scopeOf(
   escrow: Address | null,
   router: Address | null = null,
   feeVault: Address | null = null,
+  more: DeskContracts = {},
 ): string | null {
   if (!tx.to) return "contract creation is not carried";
   const to = getAddress(tx.to);
@@ -102,6 +158,17 @@ export function scopeOf(
   const value = tx.value ?? 0n;
   if (escrow && to === getAddress(escrow)) return null;
   if (feeVault && to === getAddress(feeVault)) return null;
+  const only = (abi: readonly unknown[], what: string) => {
+    try {
+      decodeFunctionData({ abi: abi as never, data: data ?? "0x" });
+      return null;
+    } catch {
+      return what;
+    }
+  };
+  if (more.lockedOtc && to === getAddress(more.lockedOtc)) return only(LOCKED_OTC, "only pay on LockedOtc");
+  if (more.safe && to === getAddress(more.safe)) return value === 0n ? only(SAFE, "only approveHash and execTransaction on the desk's Safe") : "calls to the Safe carry no HYPE";
+  if (more.timelock && to === getAddress(more.timelock)) return value === 0n ? only(TIMELOCK, "only execute on the timelock") : "calls to the timelock carry no HYPE";
   if (!data) return (tx.gas ?? 0n) <= MAX_PLAIN_GAS ? null : "a plain transfer may use at most 100,000 gas";
   if (to === getAddress(ELYSIUM_ADDRESSES.arbSys)) {
     try {
@@ -123,11 +190,11 @@ export function scopeOf(
     if ((tx.gas ?? 0n) > MAX_TOKEN_CALL_GAS) return "a token call may use at most 200,000 gas";
     if (call.functionName === "transfer") return null;
     const spender = getAddress(call.args[0]);
-    if ((escrow && spender === getAddress(escrow)) || (router && spender === getAddress(router))) return null;
+    if ((escrow && spender === getAddress(escrow)) || (router && spender === getAddress(router)) || (more.lockedOtc && spender === getAddress(more.lockedOtc))) return null;
   } catch {
     /* not a token call */
   }
-  return "this RPC only carries the desk's own transactions (escrow and fee vault calls, swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
+  return "this RPC only carries the desk's own transactions (escrow, fee vault, locked sales and Safe calls, swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
 }
 
 export function createRpcProxy(d: RpcProxyDeps) {
@@ -163,7 +230,10 @@ export function createRpcProxy(d: RpcProxyDeps) {
     const escrowOk = !d.escrowUsable || d.escrowUsable();
     if (!escrowOk && d.escrow && tx.to && tx.to.toLowerCase() === d.escrow.toLowerCase())
       throw new RpcError(-32601, "the desk's escrow hasn't passed its code check, so nothing is carried to it right now", { reason: "escrow" });
-    const scope = scopeOf({ to: tx.to, data: tx.data, gas: tx.gas, value: tx.value }, escrowOk ? d.escrow : null, d.router?.() ?? null, d.feeVault ?? null);
+    let scope = scopeOf({ to: tx.to, data: tx.data, gas: tx.gas, value: tx.value }, escrowOk ? d.escrow : null, d.router?.() ?? null, d.feeVault ?? null, d.contracts ?? {});
+    // a deal's LockBox: carried once LockedOtc confirms the box is its own (no HYPE goes along)
+    const lo = d.contracts?.lockedOtc ?? null;
+    if (scope && lo && tx.to && (tx.value ?? 0n) === 0n && isLockBoxCall(tx.data) && (await isLockBox(d.client, getAddress(tx.to), lo))) scope = null;
     if (scope) throw new RpcError(-32601, scope, { reason: "scope" });
 
     const busy = inFlight.get(from.toLowerCase());

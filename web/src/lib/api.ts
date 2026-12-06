@@ -23,6 +23,11 @@ export interface ServerConfig {
   /** KNTQ: the ERC-20 pay currency besides native HYPE */
   kntq: Address | null;
   feeVault?: Address | null;
+  /** the timelock in front of the fee vault, and the Safe multisig that proposes to it (when set up) */
+  timelock?: Address | null;
+  teamSafe?: Address | null;
+  /** LockedOtc on Elysium: the buyer side of locked-token deals (null = locked sales are off) */
+  lockedOtc?: Address | null;
   /** the server's own check of its escrow (the site checks it again itself before any deposit) */
   escrowCheck?: { address: Address; code: boolean; ok: boolean; problems: string[] } | null;
   /** public WalletConnect / Reown project id; null = browser wallets only */
@@ -75,6 +80,29 @@ export interface Rfq {
   filled?: number;
   /** token base units already covered by accepted fills (fixed-size postings) */
   filledAmount?: string | null;
+  /** a locked sale: the buyer gets the tokens on this schedule, counted from when the deal is made */
+  lock?: LockPlan | null;
+}
+
+export type { LockPlan, DealLock } from "../../../backend/src/locked.ts";
+import type { LockPlan, DealLock } from "../../../backend/src/locked.ts";
+
+/** A position on LockedOtc, read from the contract by the server (GET /locks). */
+export interface LockPosition {
+  dealId: Hex;
+  /** the deal's own lock contract (its LockBox), which holds and releases the tokens */
+  box: Address;
+  rfqId: string;
+  beneficiary: Address;
+  token: Address;
+  amount: string;
+  start: number;
+  cliff: number;
+  end: number;
+  claimed: string;
+  claimable: string;
+  reclaimed: boolean;
+  settled: boolean;
 }
 
 export interface Fills {
@@ -84,7 +112,7 @@ export interface Fills {
   escrow: Address | null;
   chainId: number;
   /** each deal's own escrow (deals made before an escrow switch stay on the old one) */
-  deals: { quoteId: string; dealId: Hex; terms: TermsJson; settleTx: Hex | null; escrow?: Address | null }[];
+  deals: { quoteId: string; dealId: Hex; terms: TermsJson; settleTx: Hex | null; escrow?: Address | null; lock?: DealLock | null }[];
 }
 
 export interface SealedQuote {
@@ -133,6 +161,8 @@ export interface DealInfo {
   terms: TermsJson;
   escrow: Address | null;
   chainId: number;
+  /** a locked deal's schedule, beneficiary and nonce (null for an ordinary deal) */
+  lock?: DealLock | null;
 }
 
 /**
@@ -345,7 +375,7 @@ export interface ControlReport {
     holds: { hype: string; kntq: string };
     totalBurned: string;
   };
-  safe: { address: Address; threshold: number; signers: { address: Address; team: boolean }[]; version: string | null } | null;
+  safe: { address: Address; threshold: number; signers: { address: Address }[]; version: string | null } | null;
   timelock: { address: Address; minDelay: number; queued: { id: Hex; target: Address; selector: string; label: string; readyAt: number }[]; queuedKnown: boolean } | null;
   burnedAtDead: string | null;
   updatedAt: number;
@@ -432,17 +462,21 @@ export const api = {
     chainId?: number;
     /** the private room: only makers holding enough of the platform token see it */
     private?: boolean;
+    /** a locked sale (sell requests on Elysium): the buyer gets the tokens on this schedule */
+    lock?: LockPlan;
   }) => req<{ id: string; manageToken: string; expiresAt: number }>("POST", "/rfqs", body),
   cancelRfq: (id: string, t: string) => req<{ ok: true }>("POST", `/rfqs/${id}/cancel`, {}, t),
   listQuotes: (id: string, t: string) => req<SealedQuote[]>("GET", `/rfqs/${id}/quotes`, undefined, t),
   submitQuote: (id: string, body: { sellerEncPubKey: string; nonce: string; ciphertext: string }) =>
     req<{ quoteId: string; quoteToken: string }>("POST", `/rfqs/${id}/quotes`, body),
-  accept: (id: string, t: string, quoteId: string, terms: TermsJson) =>
-    req<DealInfo & { complete?: boolean }>("POST", `/rfqs/${id}/accept`, { quoteId, terms }, t),
+  accept: (id: string, t: string, quoteId: string, terms: TermsJson, lock?: DealLock) =>
+    req<DealInfo & { complete?: boolean }>("POST", `/rfqs/${id}/accept`, lock ? { quoteId, terms, lock } : { quoteId, terms }, t),
+  /** a wallet's locked positions, once paid in */
+  locks: (beneficiary: string) => req<{ lockedOtc: Address | null; positions: LockPosition[] }>("GET", `/locks?beneficiary=${beneficiary}`),
   deals: (id: string, t: string) => req<Fills>("GET", `/rfqs/${id}/deals`, undefined, t),
   getDeal: (id: string, t: string) => req<DealInfo & { quoteId: string }>("GET", `/rfqs/${id}/deal`, undefined, t),
   getQuote: (id: string, t: string) =>
-    req<{ id: string; status: SealedQuote["status"]; rfq: Rfq; dealId: Hex | null; terms: TermsJson | null; escrow: Address | null }>(
+    req<{ id: string; status: SealedQuote["status"]; rfq: Rfq; dealId: Hex | null; terms: TermsJson | null; escrow: Address | null; lock?: DealLock | null }>(
       "GET",
       `/quotes/${id}`,
       undefined,

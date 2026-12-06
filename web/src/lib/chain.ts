@@ -7,6 +7,7 @@ import {
   createWalletClient,
   custom,
   defineChain,
+  encodeFunctionData,
   erc20Abi,
   fallback,
   getAddress,
@@ -280,7 +281,7 @@ export async function dealState(escrow: Address, id: Hex): Promise<DealState> {
   }
 }
 
-async function ensureAllowance(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], c: PublicClient, token: Address, spender: Address, amount: bigint) {
+export async function ensureAllowance(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], c: PublicClient, token: Address, spender: Address, amount: bigint) {
   const owner = wallet.account.address;
   const current = await c.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, spender] });
   if (current >= amount) return;
@@ -326,11 +327,16 @@ export async function refund(escrow: Address, t: Terms) {
 }
 
 /** The fee vault's owner actions, sent from the connected wallet (the vault refuses anyone but its owner-to-be or owner). */
-const VaultOwnerAbi = parseAbi(["function acceptOwnership()", "function applyAdapter()"]);
-export async function vaultOwnerAction(vault: Address, action: "acceptOwnership" | "applyAdapter") {
+const VaultOwnerAbi = parseAbi(["function acceptOwnership()", "function applyAdapter()", "function transferOwnership(address)"]);
+export async function vaultOwnerAction(vault: Address, action: "acceptOwnership" | "applyAdapter" | "transferOwnership", to?: Address) {
+  return sendOnElysium({ to: vault, data: encodeFunctionData({ abi: VaultOwnerAbi, functionName: action, args: action === "transferOwnership" ? [to!] : [] } as never) });
+}
+
+/** A call on Elysium from the connected wallet, waiting until it lands. Asks the wallet for Elysium access once if it refuses (4100). */
+export async function sendOnElysium(tx: { to: Address; data: Hex; value?: bigint }) {
   const { wallet } = await connectWallet();
   const c = await publicClient();
-  const send = () => wallet.writeContract({ address: vault, abi: VaultOwnerAbi, functionName: action, args: [] } as never);
+  const send = () => wallet.sendTransaction({ account: wallet.account, chain: wallet.chain, to: tx.to, data: tx.data, value: tx.value ?? 0n } as never);
   let hash: Hex;
   try {
     hash = await send();
@@ -345,7 +351,9 @@ export async function vaultOwnerAction(vault: Address, action: "acceptOwnership"
     }
     hash = await send();
   }
-  return waitLanded(c, hash);
+  const rc = await waitLanded(c, hash);
+  if (rc.status !== "success") throw new Error(`The transaction ran but reverted on Elysium (${hash}). Nothing changed.`);
+  return rc;
 }
 
 /** EIP-1193 4100: the wallet hasn't authorised this site for the account or network. */
