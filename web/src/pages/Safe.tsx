@@ -193,6 +193,11 @@ function TxView({ tx, named }: { tx: SafeTx; named: Named }) {
             )}
           </div>
           {!address && <p className="muted small">Connect a signer's wallet to approve. Once enough have approved, anyone can execute.</p>}
+          {address && !isOwner && !ready && (
+            <p className="err small">
+              The connected wallet ({address.slice(0, 6)}…{address.slice(-4)}) isn't a signer of this Safe. Connect one of the signers above: switching accounts in the wallet may not switch the site, so disconnect and connect again with that account.
+            </p>
+          )}
           <Err msg={approve.error ?? exec.error} />
         </>
       )}
