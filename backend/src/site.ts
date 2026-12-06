@@ -20,10 +20,13 @@ const TYPES: Record<string, string> = {
  * Content Security Policy for the web app. Scripts only from our own origin (Vite bundles
  * everything); styles allow inline because React and the wallet modal set style attributes;
  * network calls may go to https/wss because wallets reach their own relays and RPCs.
+ * The shielded pool proves in the browser (snarkjs): it compiles WebAssembly ('wasm-unsafe-eval' allows only that,
+ * never eval of JavaScript) and runs it in workers it starts from blob: URLs.
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",

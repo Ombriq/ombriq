@@ -89,8 +89,13 @@ describe("hardening", () => {
     for (const h of ["strict-transport-security", "content-security-policy", "permissions-policy", "x-frame-options", "x-content-type-options"]) {
       assert.ok(res.headers.get(h), `missing ${h}`);
     }
-    assert.match(res.headers.get("content-security-policy")!, /script-src 'self'/);
-    assert.match(res.headers.get("content-security-policy")!, /frame-ancestors 'none'/);
+    const csp = res.headers.get("content-security-policy")!;
+    // scripts only from this origin, never eval; WebAssembly may compile (the shielded pool proves in the browser)
+    assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'(;|$)/);
+    assert.doesNotMatch(csp, /'unsafe-eval'/);
+    // snarkjs runs its WebAssembly in workers it starts from blob: URLs
+    assert.match(csp, /worker-src 'self' blob:(;|$)/);
+    assert.match(csp, /frame-ancestors 'none'/);
   });
 });
 
