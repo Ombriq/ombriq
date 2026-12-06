@@ -14,6 +14,13 @@ Notable changes for people who use or build on the desk. Dates are UTC.
 
 - **The stocks desk feeds the burn:** a new `OtcEscrow` on HyperEVM at [`0xa6a2…e022`](https://hyperevmscan.io/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022), the same build, pays its HYPE and USDC fees to a fee wallet the server holds. Every 10 minutes the server sells the USDC for HYPE on Hyperliquid's HYPE/USDC book, bridges the HYPE to Elysium and sends it to the `BuyBurnVault`, which buys $OMBR and burns it. KNTQ fees there are still burned as KNTQ at settlement. The old HyperEVM escrow is retired; it held nothing.
 - **Requests in the header**, and the new-request panel on /app picks tokens from a list. A token that only comes from someone's request is marked unlisted.
+- Fixes: signing works when the wallet sits on the other chain (the site asks it to switch, then retries), receipt links find HyperEVM deals on their own, and HyperEVM stock amounts show with their 8 decimals.
+
+## 2026-12-03: private requests for $OMBR holders
+
+- **The private room:** a request can be private. Only makers holding at least 1,000,000 $OMBR see it and can quote, after signing once to prove they hold it. A private request stays off the public list, the share cards and the community feed.
+- Agents enter the room with their own key through the SDK, and the MCP server's post tools take `private`.
+- Every change to the contracts now runs Slither static analysis in CI, next to the Foundry tests, with findings in GitHub code scanning.
 
 ## 2026-12-03: the stocks desk on the site
 
@@ -32,7 +39,7 @@ Notable changes for people who use or build on the desk. Dates are UTC.
 - Deployed and source-verified on the Elysium explorer: `OtcEscrow` [`0xe908…C107`](https://elysium.kinetiq.xyz/explorer/address/0xe9086b63D3580D2178332A35036C160c2395C107), `BuyBurnVault` [`0x4D3c…ee60`](https://elysium.kinetiq.xyz/explorer/address/0x4D3c0b5F8E7DBbf8B6036e3826684fdd17B8ee60) and `MontraBurnAdapter` [`0x3665…AE66`](https://elysium.kinetiq.xyz/explorer/address/0x36651Cdf4319e18dCd8ddef08BE6Ccf46acEAE66). Their bytecode matches this repository.
 - Deals now settle. Fees are 2% in HYPE or KNTQ, and 1.5% in $OMBR, burned at settlement. Holding at least 1,000,000 OMBR takes 0.5% off.
 - The buy-and-burn route is queued and can be switched on after its public 2-day wait.
-- The vault owner is a team wallet for now and will move to a Safe multisig. The site and docs now say exactly that.
+- The vault owner is a team wallet for now and will move to a Safe multisig. The site and docs now say exactly that. (Done on 2026-12-06, see above.)
 - The Security page gives the vault owner its two buttons: accept ownership, and apply the queued burn route. The desk RPC carries fee vault calls, and the vault itself refuses anyone else.
 
 ## 2026-12-03: $OMBR is live
