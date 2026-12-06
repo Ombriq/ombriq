@@ -21,7 +21,7 @@ It's private, not anonymous. Once someone deposits, the deal terms are on chain 
 
 - `OtcEscrow` has no owner, no pause and no upgrade. Funds leave it only to settle a deal or refund it.
 - Fees are flat and capped at 2.5% in code: 2% when paid in HYPE or KNTQ (1.5% if you hold $OMBR), 1.5% when paid in $OMBR, which is burned at settlement. A referrer gets half the fee, paid by the escrow in the same transaction.
-- `BuyBurnVault` can spend fees in exactly one way: buy $OMBR on its Montra pool through `MontraBurnAdapter` and send it to `0x…dEaD`. Its owner is a team wallet for now, moving to a Safe multisig. A new burn route always waits two days in public before it can be used.
+- `BuyBurnVault` can spend fees in exactly one way: buy $OMBR on its Montra pool through `MontraBurnAdapter` and send it to `0x…dEaD`. Its owner is a timelock with a 2-day wait, and only a 2-of-3 Safe multisig can propose to it. A new burn route always waits two days in public before it can be used.
 
 Addresses are in [DEPLOYMENTS.md](DEPLOYMENTS.md). The threat model and what the server can and can't see are in [SECURITY.md](SECURITY.md).
 
