@@ -16,7 +16,7 @@ jobs:
       run:
         working-directory: contracts
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       # pinned: newer anvil releases reject a call when forking Elysium (an Arbitrum Nitro chain)
@@ -30,7 +30,7 @@ jobs:
     name: Backend (API, relayer and MCP tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       # pinned: newer anvil releases reject a call when forking Elysium (an Arbitrum Nitro chain)
@@ -40,7 +40,7 @@ jobs:
       # the end-to-end tests run the real contract on a local anvil chain
       - run: forge build
         working-directory: contracts
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 26
           cache: npm
@@ -75,8 +75,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 26
           cache: npm
