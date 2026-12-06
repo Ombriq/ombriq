@@ -42,6 +42,7 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
       { t: "Veil swap", d: "Swap any Montra launch from a one-time wallet made in your browser: the trade and the tokens stay off your main wallet.", s: "live", size: "M", g: "Trust and transparency" },
       { t: "Elysium RPC and Bridge", d: "The desk's RPC posts your signed transactions into Elysium's inbox on HyperEVM; the Bridge brings HYPE over in one signature.", s: "live", size: "M", g: "Trust and transparency" },
       { t: "Stats and burn tracker", d: "Settled volume, deals, fees and the $OMBR buy-and-burn, checked against the contracts.", s: "live", size: "S", doc: "stats", g: "Trust and transparency" },
+      { t: "Montra burn route", d: "The vault buys the platform token through its Montra pool and burns it. Switched on after its public 2-day wait; fees now feed the burn.", s: "live", size: "S", doc: "token", g: "Trust and transparency" },
       { t: "Fee vault on a multisig", d: "The fee vault belongs to a timelock that a 2-of-3 Safe proposes to: every change needs two signatures, then waits 2 days in public.", s: "live", size: "S", doc: "multisig", g: "Trust and transparency" },
       { t: "Platform token on Montra", d: "The platform token launches on Montra, in its own Uniswap v4 pool, and is plugged into the fee vault.", s: "live", size: "L", doc: "token", g: "$OMBR and growth" },
       { t: "Buy-and-burn + holder discount", d: "Deal fees go to a vault that can only buy and burn $OMBR (half goes to the referrer when there is one); holders pay 0.5% less.", s: "live", size: "L", doc: "token", g: "$OMBR and growth" },
@@ -54,7 +55,6 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
     title: "Small: polish the desk",
     blurb: "Quick wins that make deals faster and easier to trust.",
     items: [
-      { t: "Montra burn route", d: "The vault buys the platform token through its Montra pool and burns it; the route waits 2 days in public before it switches on.", s: "next", size: "S", doc: "token" },
       { t: "Community feed", d: "New requests and settled deals posted to Discord and Telegram channels: size, token and link, never a price.", s: "next", size: "S" },
       { t: "Notifications", d: "Telegram and email alerts when a quote lands or the other side deposits.", s: "next", size: "S" },
     ],

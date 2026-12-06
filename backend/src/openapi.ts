@@ -105,7 +105,7 @@ export const openapi = {
             encPubKey: { type: "string" },
             note: { type: "string", maxLength: 280 },
             chainId: { type: "integer", description: "The desk's chain to trade on (/health → desks): Elysium (99901, default) for crypto, HyperEVM (999) for tokenized stocks. Deals settle on that chain's escrow" },
-            allowPartial: { type: "boolean", description: "Let several quotes fill a fixed amount, each fill its own deal" },
+            allowPartial: { type: "boolean", description: "Let several quotes fill a fixed amount, each fill its own deal. Not with lock: a locked sale is taken whole" },
             private: { type: "boolean", description: "Post in the private room: only makers holding enough of the platform token (/health → room) see it" },
             lock: {
               type: "object",

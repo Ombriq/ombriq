@@ -247,7 +247,7 @@ function StockTable({ markets, q }: { markets: MarketRow[] | null; q: string }) 
             </tr>
           ))}
         {rows.map((m) => (
-          <tr key={m.address} onClick={() => navigate(`/stocks?symbol=${m.symbol}`)}>
+          <tr key={m.address} onClick={() => navigate(m.ref ? `/stocks?symbol=${m.symbol}` : `/trade?ca=${m.address}`)}>
             <td>
               <span className="rm-tok">
                 <Avatar src={m.imageUrl} symbol={m.symbol} />
@@ -271,7 +271,7 @@ function StockTable({ markets, q }: { markets: MarketRow[] | null; q: string }) 
             </td>
             <td onClick={(e) => e.stopPropagation()}>
               <span className="act">
-                <Link to={`/stocks?symbol=${m.symbol}`} className="rm-btn sm quick">
+                <Link to={m.ref ? `/stocks?symbol=${m.symbol}` : `/trade?ca=${m.address}`} className="rm-btn sm quick">
                   Trade
                 </Link>
                 <Link to={`/otc/stocks?symbol=${m.symbol}`} className="rm-btn sm" aria-label={`Ask the desk for a price on ${m.symbol}`}>

@@ -45,6 +45,8 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
   const [pay, setPay] = useState<PaySymbol>("HYPE");
   const [win, setWin] = useState(3600);
   const [note, setNote] = useState("");
+  // several makers can each fill part of it, so a maker without the whole size can still quote
+  const [partial, setPartial] = useState(true);
   // a locked sale: the buyer gets the tokens on a schedule (LockedOtc), when this desk has it
   const [canLock, setCanLock] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -79,6 +81,8 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
       encPubKey: btoa(String.fromCharCode(...keys.publicKey)),
       note: note.trim() || undefined,
       lock: lockOn ? plan : undefined,
+      // a locked sale is taken whole: one buyer, one lock contract
+      allowPartial: partial && !lockOn,
     });
     const link = `/bid/${res.id}#t=${res.manageToken}&k=${toUrl(keys.secretKey)}`;
     saved.addBid({ id: res.id, side, link, token: info.symbol, createdAt: Date.now() });
@@ -207,11 +211,24 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
           </div>
         )}
 
+        {!lockOn && (
+          <label className="dk-switch" aria-label="Allow partial fills">
+            <input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />
+            <span className="track" aria-hidden="true">
+              <i />
+            </span>
+            <span>
+              <b>Allow partial fills</b>
+              <small>{side === "buy" ? "Several sellers can each fill part of your size." : "Several buyers can each take part of the amount."}</small>
+            </span>
+          </label>
+        )}
+
         <label className="field">
           <span>
             Public note <em>optional</em>
           </span>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={280} placeholder={side === "buy" ? "Can fill it all at once" : "All or nothing"} />
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={280} placeholder="Ready to settle today" />
         </label>
 
         <ul className="sheet-facts">

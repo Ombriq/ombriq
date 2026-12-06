@@ -74,6 +74,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       if (!cfg.lockedOtc || desk !== primary) throw new BadRequest("locked sales aren't open on this desk");
       if (body.side !== "sell") throw new BadRequest("only a sell request can lock the tokens for the buyer");
       if (!body.amount) throw new BadRequest("a locked sale needs a fixed amount");
+      // one buyer, one lock contract: a locked sale is taken whole
+      if (body.allowPartial) throw new BadRequest("a locked sale is taken whole: turn off partial fills");
     }
     const id = newId();
     const manageToken = newToken();

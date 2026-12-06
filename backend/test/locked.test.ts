@@ -104,6 +104,9 @@ describe("locked sales", () => {
     assert.equal(buy.status, 400);
     assert.equal((await lockedListing(app, { cliffSeconds: 400 * 86400, endSeconds: 360 * 86400 })).status, 400, "cliff after the end");
     assert.equal((await lockedListing(app, { cliffSeconds: 0, endSeconds: 3651 * 86400 })).status, 400, "longer than ten years");
+    const split = await call(app, "POST", "/rfqs", { side: "sell", token: TOKEN, payToken: "KNTQ", amount: "1", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey), lock: PLAN, allowPartial: true });
+    assert.equal(split.status, 400, "a locked sale is taken whole");
+    assert.match(split.json.error, /taken whole/);
   });
 
   it("accepts a deal whose buyer is its lock's box, with its schedule's salt, and hands the lock to the buyer", async () => {
