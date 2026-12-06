@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BRAND } from "./lib/brand.tsx";
 import { usePath } from "./lib/ui.tsx";
 import { KeyButton, SlotButton } from "./lib/buttons.tsx";
@@ -28,6 +28,9 @@ import { Explore } from "./ui/Explore.tsx";
 import { Home } from "./ui/Home.tsx";
 import { Stocks } from "./ui/Stocks.tsx";
 import { RoomFoot, RoomTop } from "./ui/Shell.tsx";
+
+// the shielded pool loads its proving code (Poseidon, Merkle trees, snarkjs) only when it is opened
+const Shielded = lazy(() => import("./pages/Shielded.tsx").then((m) => ({ default: m.Shielded })));
 
 /** Marketing pages get the site header; everything else is the app. */
 
@@ -83,6 +86,12 @@ function route(path: string) {
       return <SafePage />;
     case "/locks":
       return <Locks />;
+    case "/shielded":
+      return (
+        <Suspense fallback={<p className="muted">Loading the shielded pool…</p>}>
+          <Shielded />
+        </Suspense>
+      );
   }
   return (
     <PageHead
@@ -123,6 +132,7 @@ const TITLES: Record<string, string> = {
   "/about": "About",
   "/safe": "Safe multisig",
   "/locks": "Locked tokens",
+  "/shielded": "Shielded pool",
 };
 
 export function App() {

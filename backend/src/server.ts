@@ -28,6 +28,7 @@ import { offsiteFromEnv, type OffsiteConfig } from "./offsite.ts";
 import { hyperEvmChain } from "./chain.ts";
 import { createWithdrawals } from "./withdrawals.ts";
 import { feedFromEnv } from "./feed.ts";
+import { createShielded } from "./shielded-server.ts";
 import { createPublicClient, erc20Abi, http, parseEther, verifyMessage, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -191,8 +192,34 @@ const rpc = createRpcProxy({
   post,
   router: () => montra?.current().router ?? null,
   feeVault: cfg.feeVault,
-  contracts: { lockedOtc: cfg.lockedOtc, safe: cfg.teamSafe, timelock: cfg.timelock },
+  contracts: {
+    lockedOtc: cfg.lockedOtc,
+    safe: cfg.teamSafe,
+    timelock: cfg.timelock,
+    shielded: cfg.shielded ? { entrypoint: cfg.shielded.entrypoint, pool: cfg.shielded.pool, maxDeposit: cfg.shielded.maxDeposit } : null,
+  },
 });
+
+/**
+ * The shielded pool (shielded-server.ts): its index, and with ASP_POSTMAN_KEY the association set. The relayer key
+ * relays withdrawals (it pays their gas and takes their fee); the postman key only signs updateRoot, and its posts
+ * reach Elysium the same way as the relayer's (inbox), so it needs a little HYPE on Elysium only.
+ */
+const shielded = cfg.shielded
+  ? createShielded({
+      settings: cfg.shielded,
+      chainId: cfg.chainId,
+      client: publicClient,
+      relaySender: sender,
+      postman: cfg.shielded.postmanKey && post ? createSender(cfg, publicClient, privateKeyToAccount(cfg.shielded.postmanKey), post) : null,
+    })
+  : null;
+if (cfg.shielded) {
+  if (cfg.shielded.postmanKeyProblem) console.warn(cfg.shielded.postmanKeyProblem);
+  else if (!cfg.shielded.postmanKey) console.warn("ASP_POSTMAN_KEY not set: this server won't post the shielded pool's association set");
+  else console.log(`shielded pool: the association set is posted by ${privateKeyToAccount(cfg.shielded.postmanKey).address}`);
+  shielded!.start();
+}
 
 /**
  * The HyperEVM desk (stocks): its own reader, a direct sender from the relayer key (same address and balance the
@@ -338,6 +365,7 @@ const api = createApp({
           now: () => Math.floor(Date.now() / 1000),
         })
     : undefined,
+  shielded: shielded ?? undefined,
   statsChain: cfg.escrow ? routedStats(chainStats(publicClient, cfg.escrow, cfg.platformToken.address), heDesk?.escrow && heClient ? { escrow: heDesk.escrow, stats: chainStats(heClient, heDesk.escrow, null) } : null) : undefined,
 });
 /** Deal reads for the stats: a deal on the HyperEVM escrow is read there; the vault and everything else on Elysium. */

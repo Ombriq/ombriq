@@ -1,6 +1,7 @@
 import { getAddress, type Address, type Hex } from "viem";
 import { ELYSIUM, ELYSIUM_ADDRESSES, HYPEREVM, MONTRA } from "./elysium.ts";
 import { trimChars, trimEnd } from "./text.ts";
+import type { ShieldedSettings } from "./shielded-server.ts";
 
 export type SendMode = "inbox" | "direct";
 
@@ -41,6 +42,8 @@ export interface Config {
   teamSafe: Address | null;
   /** LockedOtc on Elysium (LOCKED_OTC_ADDRESS): sell requests can lock the tokens for the buyer once it is set */
   lockedOtc: Address | null;
+  /** the shielded pool (SHIELDED_ENTRYPOINT and SHIELDED_POOL), its association set policy and relay fee; null = off */
+  shielded: ShieldedSettings | null;
   /**
    * How the server's own Elysium transactions (veil-delivery deposits, burns) and the transactions it relays for
    * wallets reach the chain: "inbox" signs them and posts them into Elysium's inbox on HyperEVM (paying that
@@ -98,16 +101,59 @@ function httpsRepo(raw: string | undefined): string | null {
 }
 
 /** Normalizes a pasted key: strips whitespace and quotes, adds 0x (MetaMask exports without it). */
-function parseRelayerKey(raw: string | undefined): { key: Hex | null; problem: string | null } {
+function parseRelayerKey(raw: string | undefined, name = "RELAYER_PRIVATE_KEY", off = "Relayer disabled."): { key: Hex | null; problem: string | null } {
   const cleaned = raw === undefined ? undefined : trimChars(raw.replace(/\s+/g, ""), "\"'");
   if (!cleaned) return { key: null, problem: null };
   const key = cleaned.startsWith("0x") ? cleaned : `0x${cleaned}`;
   if (/^0x[0-9a-fA-F]{64}$/.test(key)) return { key: key as Hex, problem: null };
   // Never echo the value: it must not end up in logs.
   const problem = /^0x[0-9a-fA-F]{40}$/.test(key)
-    ? "RELAYER_PRIVATE_KEY looks like a wallet ADDRESS (40 hex chars), not a private key (64 hex chars). Relayer disabled."
-    : `RELAYER_PRIVATE_KEY is not 64 hex characters (got ${key.length - 2}). Relayer disabled.`;
+    ? `${name} looks like a wallet ADDRESS (40 hex chars), not a private key (64 hex chars). ${off}`
+    : `${name} is not 64 hex characters (got ${key.length - 2}). ${off}`;
   return { key: null, problem };
+}
+
+/** A non-negative whole number of wei (or seconds, or bps) from the environment, else the default. */
+function wholeOr(raw: string | undefined, fallback: bigint): bigint {
+  const v = raw?.replace(/[,_\s]/g, "");
+  return v && /^\d{1,40}$/.test(v) ? BigInt(v) : fallback;
+}
+
+/** The shielded pool's settings: on when both its addresses are set (a bad one turns it off, with a warning). */
+function parseShielded(env: NodeJS.ProcessEnv): ShieldedSettings | null {
+  if (!env.SHIELDED_ENTRYPOINT?.trim() || !env.SHIELDED_POOL?.trim()) return null;
+  let entrypoint: Address;
+  let pool: Address;
+  try {
+    entrypoint = getAddress(env.SHIELDED_ENTRYPOINT.trim());
+    pool = getAddress(env.SHIELDED_POOL.trim());
+  } catch {
+    console.warn("SHIELDED_ENTRYPOINT or SHIELDED_POOL is not a valid address; the shielded pool is off.");
+    return null;
+  }
+  const { key, problem } = parseRelayerKey(env.ASP_POSTMAN_KEY, "ASP_POSTMAN_KEY", "The association set won't be posted.");
+  const deny = new Set<string>();
+  for (const a of (env.SHIELDED_DENY ?? "").split(",").map((v) => v.trim()).filter(Boolean)) {
+    try {
+      deny.add(getAddress(a).toLowerCase());
+    } catch {
+      console.warn("SHIELDED_DENY has an entry that isn't an address; skipped.");
+    }
+  }
+  const max = env.SHIELDED_MAX_DEPOSIT?.trim();
+  return {
+    entrypoint,
+    pool,
+    fromBlock: wholeOr(env.SHIELDED_FROM_BLOCK, 0n),
+    postmanKey: key,
+    postmanKeyProblem: problem,
+    approveAfterSeconds: Number(wholeOr(env.SHIELDED_APPROVE_AFTER, 3600n)),
+    deny,
+    relayFeeBps: Number(wholeOr(env.SHIELDED_RELAY_FEE_BPS, 50n)),
+    relayMinFee: wholeOr(env.SHIELDED_RELAY_MIN_FEE, 1_000_000_000_000_000n), // 0.001 HYPE
+    // 100 HYPE by default; 0 lifts the cap
+    maxDeposit: max === "0" ? null : wholeOr(max, 100_000_000_000_000_000_000n),
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -149,6 +195,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     timelock: addr(env.TIMELOCK_ADDRESS),
     teamSafe: addr(env.TEAM_SAFE_ADDRESS),
     lockedOtc: addr(env.LOCKED_OTC_ADDRESS),
+    shielded: parseShielded(env),
     send: {
       mode: mode === "direct" ? "direct" : "inbox",
       hyperEvmRpcUrl: env.HYPEREVM_RPC_URL ?? HYPEREVM.rpcUrl,

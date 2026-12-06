@@ -25,6 +25,9 @@ jobs:
           version: v1.5.1
       - run: forge build --sizes
       - run: forge test -vv
+      - name: Shielded pool (Privacy Pools, vendored unchanged)
+        working-directory: contracts/shielded
+        run: forge test -vv
 
   backend:
     name: Backend (API, relayer and MCP tests)
@@ -40,6 +43,9 @@ jobs:
       # the end-to-end tests run the real contract on a local anvil chain
       - run: forge build
         working-directory: contracts
+      # and the shielded pool's contracts, with real proofs from its circuits (fetched below)
+      - run: forge build
+        working-directory: contracts/shielded
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -53,6 +59,9 @@ jobs:
       # the backend checks that the web app and the SDK seal and sign answers the same way,
       # so it type-checks and imports web/src/lib too
       - run: npm ci
+        working-directory: web
+      # the shielded pool's proving files, checked against their hashes, for its end-to-end test
+      - run: npm run circuits
         working-directory: web
       # and the elizaOS plugin, which wraps the same SDK
       - run: npm ci

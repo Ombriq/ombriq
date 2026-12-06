@@ -203,13 +203,14 @@ const DOCS: Doc[] = [
   {
     id: "shielded-pool",
     title: "Shielded settlement pool",
-    status: "Research",
+    status: "Planned",
     half: "privacy",
     what: "A pool where HYPE goes in from one wallet and comes out to another, with a zero-knowledge proof instead of a visible link between the two. Deals settle through it, so the payment can't be traced back to the wallet that funded it.",
     how: [
-      "You deposit HYPE into the pool and keep a secret note.",
-      "When a deal settles, the payment is withdrawn from the pool with a proof that you own a valid note, without revealing which deposit was yours.",
-      "Stablecoins only at first. Stock tokens have a freeze authority, which makes pooling them unsafe.",
+      "You deposit HYPE into the pool. Your notes come from one signature in your wallet, so there is nothing to back up.",
+      "A withdrawal proves you own a note in the pool, and that its deposit is in the association set, without revealing which deposit was yours. The desk's relayer sends it, so the receiving wallet needs no HYPE.",
+      "Built on Privacy Pools by 0xbow, unchanged, with the keys from their trusted-setup ceremony. HYPE first; stock tokens have a freeze authority, which makes pooling them unsafe.",
+      "A deposit left out of the association set can always be taken back publicly by the wallet that made it.",
     ],
     impact: [
       { who: "Traders", text: "Settlement stops being the weak point. Today the contract transfers are public; with the pool, they can't be tied to your main wallet." },

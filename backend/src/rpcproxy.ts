@@ -24,6 +24,7 @@
  */
 import {
   decodeFunctionData,
+  formatEther,
   getAddress,
   keccak256,
   parseAbi,
@@ -80,11 +81,16 @@ const SAFE = parseAbi([
 ]);
 const TIMELOCK = parseAbi(["function execute(address target, uint256 value, bytes payload, bytes32 predecessor, bytes32 salt) payable"]);
 
+const SHIELDED_ENTRYPOINT = parseAbi(["function deposit(uint256 precommitment) payable returns (uint256)"]);
+const SHIELDED_POOL = parseAbi(["function ragequit((uint256[2] pA, uint256[2][2] pB, uint256[2] pC, uint256[4] pubSignals) proof)"]);
+
 /** The desk's other contracts a wallet may call through this RPC (each only for what the site sends it). */
 export interface DeskContracts {
   lockedOtc?: Address | null;
   safe?: Address | null;
   timelock?: Address | null;
+  /** the shielded pool: HYPE deposits (up to maxDeposit) on its Entrypoint, and ragequit on the pool */
+  shielded?: { entrypoint: Address; pool: Address; maxDeposit: bigint | null } | null;
 }
 
 /** Is `data` one of a LockBox's own calls? (whether `to` is a real box is checked on-chain, see isLockBox) */
@@ -169,6 +175,12 @@ export function scopeOf(
   if (more.lockedOtc && to === getAddress(more.lockedOtc)) return only(LOCKED_OTC, "only pay on LockedOtc");
   if (more.safe && to === getAddress(more.safe)) return value === 0n ? only(SAFE, "only approveHash and execTransaction on the desk's Safe") : "calls to the Safe carry no HYPE";
   if (more.timelock && to === getAddress(more.timelock)) return value === 0n ? only(TIMELOCK, "only execute on the timelock") : "calls to the timelock carry no HYPE";
+  if (more.shielded && to === getAddress(more.shielded.entrypoint)) {
+    const max = more.shielded.maxDeposit;
+    if (max !== null && value > max) return `one deposit into the shielded pool may be at most ${formatEther(max)} HYPE`;
+    return only(SHIELDED_ENTRYPOINT, "only HYPE deposits on the shielded pool's Entrypoint");
+  }
+  if (more.shielded && to === getAddress(more.shielded.pool)) return value === 0n ? only(SHIELDED_POOL, "only ragequit on the shielded pool") : "calls to the pool carry no HYPE";
   if (!data) return (tx.gas ?? 0n) <= MAX_PLAIN_GAS ? null : "a plain transfer may use at most 100,000 gas";
   if (to === getAddress(ELYSIUM_ADDRESSES.arbSys)) {
     try {
@@ -194,7 +206,7 @@ export function scopeOf(
   } catch {
     /* not a token call */
   }
-  return "this RPC only carries the desk's own transactions (escrow, fee vault, locked sales and Safe calls, swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
+  return "this RPC only carries the desk's own transactions (escrow, fee vault, locked sales, Safe calls, the shielded pool, swaps on Montra, token approvals and transfers); switch your wallet to another Elysium RPC for anything else";
 }
 
 export function createRpcProxy(d: RpcProxyDeps) {

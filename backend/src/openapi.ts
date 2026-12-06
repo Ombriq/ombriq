@@ -253,6 +253,53 @@ export const openapi = {
         responses: { 200: ok("{ lockedOtc, positions }", { type: "object" }), 400: err("Not an address") },
       },
     },
+    "/shielded": {
+      get: {
+        summary: "The shielded pool (Privacy Pools, HYPE): whether it is open here, its contracts and scope, the least and most one deposit may be, the relayer's terms (fee bps, least fee) and the association set root now on-chain with when each deposit joins it",
+        responses: { 200: ok("Pool info, or { open: false, problem } when it isn't open on this desk", { type: "object" }) },
+      },
+    },
+    "/shielded/events": {
+      get: {
+        summary: "The pool's public history (deposits, withdrawals, take-backs, tree leaves) as indexed by the server, with the block it is synced to and the association set: what a browser needs to find its own notes and build its proofs. Every item can be checked against the chain",
+        responses: { 200: ok("{ syncedBlock, asp, deposits, withdrawals, ragequits, leaves }", { type: "object" }), 404: err("The pool isn't open on this desk") },
+      },
+    },
+    "/shielded/asp": {
+      get: {
+        summary: "The association set document behind the on-chain root: the exact bytes its CID (CIDv1, raw, sha256) names, listing the approved deposit labels in order",
+        responses: { 200: ok("Association set document", { type: "object" }), 404: err("No association set posted yet") },
+      },
+    },
+    "/shielded/relay": {
+      post: {
+        summary: "Relay a withdrawal from the shielded pool: the relayer checks the proof's terms (scope, recipient, its fee, the association set root) and simulates it, then pays the gas and takes its fee from the amount. Make the proof again when it answers 409 for a changed association set",
+        requestBody: body({
+          type: "object",
+          required: ["withdrawal", "proof", "scope"],
+          properties: {
+            withdrawal: { type: "object", required: ["processooor", "data"], properties: { processooor: address, data: { type: "string", pattern: "^0x[0-9a-fA-F]*$" } } },
+            proof: {
+              type: "object",
+              required: ["pA", "pB", "pC", "pubSignals"],
+              properties: {
+                pA: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+                pB: { type: "array", items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 }, minItems: 2, maxItems: 2 },
+                pC: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+                pubSignals: { type: "array", items: { type: "string" }, minItems: 8, maxItems: 8 },
+              },
+            },
+            scope: { type: "string", description: "The pool's scope, as a decimal string" },
+          },
+        }),
+        responses: {
+          200: ok("{ txHash }", { type: "object" }),
+          400: err("Bad body, wrong terms, or the pool refuses this withdrawal"),
+          404: err("The pool isn't open on this desk"),
+          409: err("The note is already spent or being relayed, or the association set changed: make the proof again"),
+        },
+      },
+    },
     "/deals/{dealId}/state": {
       get: {
         summary: "A deal's state on the escrow, read on-chain by the server: status (0 none, 1 open, 2 settled, 3 refunded) and which sides have deposited",

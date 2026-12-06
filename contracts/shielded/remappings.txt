@@ -1,0 +1,8 @@
+forge-std/=../lib/forge-std/src/
+@oz/=lib/openzeppelin-contracts/
+@oz-upgradeable/=lib/openzeppelin-contracts-upgradeable/
+@openzeppelin/contracts/=lib/openzeppelin-contracts/
+poseidon/=lib/poseidon-solidity/
+lean-imt/=lib/lean-imt/
+contracts/=src/contracts/
+interfaces/=src/interfaces/

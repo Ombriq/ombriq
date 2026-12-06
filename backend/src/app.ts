@@ -29,6 +29,8 @@ import { tokenRoutes } from "./routes/tokens.ts";
 import { statsRoutes } from "./routes/stats.ts";
 import { marketRoutes } from "./routes/markets.ts";
 import { hypercoreRoutes } from "./routes/hypercore.ts";
+import { shieldedRoutes } from "./routes/shielded.ts";
+import type { Shielded } from "./shielded-server.ts";
 import { createHyperCore, type HyperCore } from "./hypercore/market.ts";
 import { startFeed, type FeedSend } from "./feed.ts";
 
@@ -91,6 +93,8 @@ export interface Deps {
   /** the private room (room.ts): a wallet's platform-token balance on the primary chain, and a signature check */
   roomBalance?: (holder: Address) => Promise<bigint>;
   verifySig?: (address: Address, message: string, signature: Hex) => Promise<boolean>;
+  /** the shielded pool (shielded-server.ts): its index, the association set and the withdrawal relayer */
+  shielded?: Shielded;
   now?: () => number; // unix seconds, injectable for tests
 }
 
@@ -111,6 +115,7 @@ export function createApp(deps: Deps) {
   statsRoutes(app, x);
   marketRoutes(app, x);
   hypercoreRoutes(app, x, deps.hypercore ?? createHyperCore());
+  shieldedRoutes(app, deps.shielded);
   if (deps.feed) {
     startFeed(x.activity, deps.feed, {
       site: x.cfg.publicUrl,

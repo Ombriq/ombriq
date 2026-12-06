@@ -13,7 +13,7 @@ SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=20 "$HOST")
 cd "$(dirname "$0")/.."
 
 echo "· sending the code"
-tar czf - --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude='*.db*' \
+tar czf - --exclude=node_modules --exclude=dist --exclude=web/public/circuits --exclude=data --exclude=.env --exclude='*.db*' \
   Dockerfile .dockerignore deploy backend web packages/ombriq-mcp packages/plugin-ombriq \
   | "${SSH[@]}" "mkdir -p $DIR && cd $DIR && rm -rf backend web packages && tar xzf -"
 

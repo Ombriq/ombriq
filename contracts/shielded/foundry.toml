@@ -1,0 +1,17 @@
+# The shielded pool: Privacy Pools by 0xbow (privacy-pools-core df4bf73), unchanged.
+# Same compiler settings as upstream's default profile, so the bytecode matches their build.
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib", "../lib"]
+broadcast = "../broadcast"
+solc_version = "0.8.28"
+optimizer = true
+optimizer_runs = 10_000
+bytecode_hash = "none"
+cbor_metadata = false
+
+[rpc_endpoints]
+elysium = "https://rpc.elysium.kinetiq.xyz"
