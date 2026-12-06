@@ -9,7 +9,8 @@
 // The key pays HyperEVM gas for each post and Elysium gas for each transaction, so it needs a little HYPE on both.
 // Add --dry to print what would be sent without sending anything.
 import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { concat, createPublicClient, createWalletClient, defineChain, http, keccak256, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -32,9 +33,12 @@ const account = privateKeyToAccount(key);
 const l1w = createWalletClient({ chain: hyperEvm, account, transport: http(HYPEREVM_RPC) });
 const INBOX_ABI = parseAbi(["function sendL2Message(bytes messageData) returns (uint256)"]);
 
-// only a Foundry broadcast plan: a run-*.json file
-const plan = resolve(file);
-if (!/^run-[\w-]+\.json$/.test(basename(plan))) throw new Error(`not a Foundry run file: ${basename(plan)}`);
+// only a Foundry broadcast plan: a run-*.json file inside contracts/broadcast
+const BROADCAST = resolve(fileURLToPath(new URL("../../contracts/broadcast/", import.meta.url)));
+const plan = resolve(BROADCAST, relative(BROADCAST, resolve(file)));
+if (!plan.startsWith(BROADCAST + sep) || !/^run-[\w-]+\.json$/.test(basename(plan))) {
+  throw new Error(`not a Foundry run file in ${BROADCAST}: ${file}`);
+}
 const run = JSON.parse(readFileSync(plan, "utf8"));
 const txs = run.transactions ?? [];
 if (!txs.length) throw new Error("no transactions in " + file);
