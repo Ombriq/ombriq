@@ -175,6 +175,11 @@ function TxView({ tx, named }: { tx: SafeTx; named: Named }) {
             {st.approved.length} of {info.threshold} approvals on-chain.
             {!nextUp && ` The Safe is at #${info.nonce}: the transactions before this one have to run first.`}
           </p>
+          {iApproved && !ready && (
+            <p className="muted small">
+              Your approval is in. {info.threshold - st.approved.length === 1 ? "One more signer" : `${info.threshold - st.approved.length} more signers`} {info.threshold - st.approved.length === 1 ? "opens" : "open"} this link with their own wallet; the last one approves and executes in one transaction.
+            </p>
+          )}
           <div className="btn-group">
             {isOwner && !iApproved && mayAct && (
               <button type="button" className="btn primary sm" disabled={approve.busy} onClick={() => approve.run()}>
@@ -192,7 +197,7 @@ function TxView({ tx, named }: { tx: SafeTx; named: Named }) {
         </>
       )}
       <div className="refer-link">
-        <code className="mono break">{safeTxLink(tx)}</code>
+        <code className="mono">{`${safeTxLink(tx).slice(0, 64)}…`}</code>
         <Copy text={safeTxLink(tx)} label="Copy link for the other signers" />
       </div>
       <p className="muted small">The approval is stored on the Safe itself (approveHash), so nothing goes through our server.</p>
