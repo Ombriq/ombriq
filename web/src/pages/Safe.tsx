@@ -25,7 +25,7 @@ import {
   type SafeTx,
   type SafeTxState,
 } from "../lib/safe.ts";
-import { Copy, Err, navigate, useAction } from "../lib/ui.tsx";
+import { Copy, Err, navigate, useAction, useSearch } from "../lib/ui.tsx";
 import { PageHead } from "../ui/PageHead.tsx";
 
 /** How long every vault change waits in public once the timelock is in front of the vault. */
@@ -445,7 +445,9 @@ function encodeFn(abi: readonly unknown[], functionName: string, args: unknown[]
 // ─────────────────────────── page ───────────────────────────
 
 export function SafePage() {
-  const q = useMemo(() => new URLSearchParams(window.location.search), []);
+  // the query names the transaction: "Propose it" and "Back to the Safe" change it without leaving /safe
+  const search = useSearch();
+  const q = useMemo(() => new URLSearchParams(search), [search]);
   const linked = useMemo(() => safeTxFromQuery(q), [q]);
   const [cfgSafe, setCfgSafe] = useState<Address | null>(null);
   const [timelock, setTimelock] = useState<Address | null>(null);
@@ -507,7 +509,7 @@ export function SafePage() {
 
       {linked ? (
         <>
-          {contextReady ? <TxView tx={linked} named={named} /> : <p className="muted">Reading the fee vault and the timelock…</p>}
+          {contextReady ? <TxView key={search} tx={linked} named={named} /> : <p className="muted">Reading the fee vault and the timelock…</p>}
           <p>
             <a href="/safe" onClick={(e) => (e.preventDefault(), navigate("/safe"))}>
               ← Back to the Safe

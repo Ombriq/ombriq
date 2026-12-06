@@ -13,6 +13,17 @@ export function usePath() {
   return path;
 }
 
+/** The query string, kept current: navigate() to the same path with new parameters re-renders the page. */
+export function useSearch() {
+  const [search, setSearch] = useState(window.location.search);
+  useEffect(() => {
+    const on = () => setSearch(window.location.search);
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []);
+  return search;
+}
+
 export function navigate(to: string) {
   window.history.pushState(null, "", to);
   window.dispatchEvent(new PopStateEvent("popstate"));
