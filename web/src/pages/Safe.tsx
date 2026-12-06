@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
-import { encodeFunctionData, formatEther, getAddress, isAddress, keccak256, parseAbi, toHex, type Address, type Hex } from "viem";
+import { encodeFunctionData, formatEther, getAddress, isAddress, parseAbi, toHex, type Address, type Hex } from "viem";
 import { api, type ControlReport } from "../lib/api.ts";
 import { explorerAddr, explorerTx, publicClient, vaultOwnerAction } from "../lib/chain.ts";
 import {
@@ -384,7 +384,7 @@ function Propose({ safe, control, timelock, onPropose }: { safe: SafeInfo; contr
             const c = await publicClient();
             const delay = await c.readContract({ address: timelock!, abi: TIMELOCK_ABI, functionName: "getMinDelay" });
             // a fresh salt: the timelock refuses an operation id it has seen before, even a finished one
-            const salt = keccak256(toHex(`${Date.now()}:${Math.random()}`));
+            const salt = toHex(crypto.getRandomValues(new Uint8Array(32)));
             const s = scheduleCall(timelock!, vault, data, delay, salt);
             return onPropose(s);
           }

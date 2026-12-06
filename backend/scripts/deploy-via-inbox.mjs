@@ -9,6 +9,7 @@
 // The key pays HyperEVM gas for each post and Elysium gas for each transaction, so it needs a little HYPE on both.
 // Add --dry to print what would be sent without sending anything.
 import { readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { concat, createPublicClient, createWalletClient, defineChain, http, keccak256, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -31,7 +32,10 @@ const account = privateKeyToAccount(key);
 const l1w = createWalletClient({ chain: hyperEvm, account, transport: http(HYPEREVM_RPC) });
 const INBOX_ABI = parseAbi(["function sendL2Message(bytes messageData) returns (uint256)"]);
 
-const run = JSON.parse(readFileSync(file, "utf8"));
+// only a Foundry broadcast plan: a run-*.json file
+const plan = resolve(file);
+if (!/^run-[\w-]+\.json$/.test(basename(plan))) throw new Error(`not a Foundry run file: ${basename(plan)}`);
+const run = JSON.parse(readFileSync(plan, "utf8"));
 const txs = run.transactions ?? [];
 if (!txs.length) throw new Error("no transactions in " + file);
 console.log(`${txs.length} transactions from ${account.address}${dry ? " (dry run)" : ""}`);

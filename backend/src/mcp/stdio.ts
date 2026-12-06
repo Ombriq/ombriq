@@ -62,7 +62,7 @@ if (process.argv[2] === "maker") {
   }
   try {
     const r = await agent.maker(action, name);
-    console.log(r.listed ? `Listed ${r.address} as "${oneLine(r.name)}". See it on the Makers page of the site` : `Unlisted ${r.address}.`);
+    console.log(r.listed ? `Listed ${oneLine(r.address)} as "${oneLine(r.name)}". See it on the Makers page of the site` : `Unlisted ${oneLine(r.address)}.`);
     process.exit(0);
   } catch (e) {
     console.error(oneLine((e as Error).message));
@@ -100,7 +100,7 @@ if (process.argv[2] === "autopilot") {
   const stamp = () => new Date().toISOString().slice(11, 19);
   // answers in play survive a restart: the autopilot still deposits on ones accepted while it was down
   const ledgerPath = env("AUTOPILOT_STATE") ?? join(dirname(STATE_PATH), "autopilot.json");
-  const pilot = await createAutopilot(agent, cfg, (line) => console.log(`${stamp()} ${line}`), cfg.live === true ? new FileLedger(ledgerPath) : undefined).catch(
+  const pilot = await createAutopilot(agent, cfg, (line) => console.log(`${stamp()} ${oneLine(line)}`), cfg.live === true ? new FileLedger(ledgerPath) : undefined).catch(
     (e: Error) => {
       console.error(`rules.json: ${oneLine(e.message)}`); // e.g. a token symbol that isn't listed
       process.exit(1);

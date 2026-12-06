@@ -212,6 +212,11 @@ export function setRoomPass(p: RoomPass | null) {
   window.dispatchEvent(new Event("ombriq:room"));
 }
 
+/** An API path with every interpolated value encoded: an id from a page's URL can't step into another route. */
+function route(parts: TemplateStringsArray, ...values: (string | number)[]): string {
+  return parts.reduce((out, part, i) => out + part + (i < values.length ? encodeURIComponent(String(values[i])) : ""), "");
+}
+
 async function req<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
@@ -439,13 +444,13 @@ export const api = {
   config: () => (cfgPromise ??= req<ServerConfig>("GET", "/health")),
   listRfqs: () => req<Rfq[]>("GET", "/rfqs"),
   markets: () => req<MarketRow[]>("GET", "/markets"),
-  explore: (tab: ExploreTab, page = 1) => req<ExplorePage>("GET", `/explore?tab=${tab}&page=${page}`),
+  explore: (tab: ExploreTab, page = 1) => req<ExplorePage>("GET", route`/explore?tab=${tab}&page=${page}`),
   /** what a market order of this size would cost on the stock's own HyperCore book, right now */
   stockQuote: (symbol: string, side: "buy" | "sell", usd: number) =>
-    req<StockQuote>("GET", `/hypercore/quote?symbol=${encodeURIComponent(symbol)}&side=${side}&usd=${usd}`),
-  marketChart: (symbol: string, range: ChartRange) => req<MarketChart>("GET", `/markets/${symbol}/chart?range=${range}`),
+    req<StockQuote>("GET", route`/hypercore/quote?symbol=${symbol}&side=${side}&usd=${usd}`),
+  marketChart: (symbol: string, range: ChartRange) => req<MarketChart>("GET", route`/markets/${symbol}/chart?range=${range}`),
   /** the poster passes its manage token: that also opens its own private-room request */
-  getRfq: (id: string, t?: string) => req<Rfq>("GET", `/rfqs/${id}`, undefined, t),
+  getRfq: (id: string, t?: string) => req<Rfq>("GET", route`/rfqs/${id}`, undefined, t),
   /** trade a signed room message for a pass (the desk checks the wallet's holding) */
   roomPass: (body: { address: Address; issuedAt: number; signature: Hex }) => req<RoomPass>("POST", "/room/pass", body),
   createRfq: (body: {
@@ -465,39 +470,39 @@ export const api = {
     /** a locked sale (sell requests on Elysium): the buyer gets the tokens on this schedule */
     lock?: LockPlan;
   }) => req<{ id: string; manageToken: string; expiresAt: number }>("POST", "/rfqs", body),
-  cancelRfq: (id: string, t: string) => req<{ ok: true }>("POST", `/rfqs/${id}/cancel`, {}, t),
-  listQuotes: (id: string, t: string) => req<SealedQuote[]>("GET", `/rfqs/${id}/quotes`, undefined, t),
+  cancelRfq: (id: string, t: string) => req<{ ok: true }>("POST", route`/rfqs/${id}/cancel`, {}, t),
+  listQuotes: (id: string, t: string) => req<SealedQuote[]>("GET", route`/rfqs/${id}/quotes`, undefined, t),
   submitQuote: (id: string, body: { sellerEncPubKey: string; nonce: string; ciphertext: string }) =>
-    req<{ quoteId: string; quoteToken: string }>("POST", `/rfqs/${id}/quotes`, body),
+    req<{ quoteId: string; quoteToken: string }>("POST", route`/rfqs/${id}/quotes`, body),
   accept: (id: string, t: string, quoteId: string, terms: TermsJson, lock?: DealLock) =>
-    req<DealInfo & { complete?: boolean }>("POST", `/rfqs/${id}/accept`, lock ? { quoteId, terms, lock } : { quoteId, terms }, t),
+    req<DealInfo & { complete?: boolean }>("POST", route`/rfqs/${id}/accept`, lock ? { quoteId, terms, lock } : { quoteId, terms }, t),
   /** a wallet's locked positions, once paid in */
-  locks: (beneficiary: string) => req<{ lockedOtc: Address | null; positions: LockPosition[] }>("GET", `/locks?beneficiary=${beneficiary}`),
-  deals: (id: string, t: string) => req<Fills>("GET", `/rfqs/${id}/deals`, undefined, t),
-  getDeal: (id: string, t: string) => req<DealInfo & { quoteId: string }>("GET", `/rfqs/${id}/deal`, undefined, t),
+  locks: (beneficiary: string) => req<{ lockedOtc: Address | null; positions: LockPosition[] }>("GET", route`/locks?beneficiary=${beneficiary}`),
+  deals: (id: string, t: string) => req<Fills>("GET", route`/rfqs/${id}/deals`, undefined, t),
+  getDeal: (id: string, t: string) => req<DealInfo & { quoteId: string }>("GET", route`/rfqs/${id}/deal`, undefined, t),
   getQuote: (id: string, t: string) =>
     req<{ id: string; status: SealedQuote["status"]; rfq: Rfq; dealId: Hex | null; terms: TermsJson | null; escrow: Address | null; lock?: DealLock | null }>(
       "GET",
-      `/quotes/${id}`,
+      route`/quotes/${id}`,
       undefined,
       t,
     ),
   token: (address: string, chainId?: number) =>
     req<{ address: Address; isContract: boolean; name: string | null; symbol: string | null; decimals: number | null; permit: boolean }>(
       "GET",
-      chainId ? `/token/${address}?chainId=${chainId}` : `/token/${address}`,
+      chainId ? route`/token/${address}?chainId=${chainId}` : route`/token/${address}`,
     ),
-  tokenMarket: (address: string) => req<TokenMarket>("GET", `/token/${address}/market`),
-  receipt: (tx: string, chainId?: number) => req<DealReceipt>("GET", chainId ? `/receipts/${tx}?chainId=${chainId}` : `/receipts/${tx}`),
-  dealReceipt: (dealId: string) => req<{ txHash: Hex }>("GET", `/deals/${dealId}/receipt`),
+  tokenMarket: (address: string) => req<TokenMarket>("GET", route`/token/${address}/market`),
+  receipt: (tx: string, chainId?: number) => req<DealReceipt>("GET", chainId ? route`/receipts/${tx}?chainId=${chainId}` : route`/receipts/${tx}`),
+  dealReceipt: (dealId: string) => req<{ txHash: Hex }>("GET", route`/deals/${dealId}/receipt`),
   control: () => req<ControlReport>("GET", "/control"),
-  dealState: (escrow: string, id: string) => req<{ status: number; buyerFunded: boolean; sellerFunded: boolean }>("GET", `/deals/${id}/state?escrow=${escrow}`),
+  dealState: (escrow: string, id: string) => req<{ status: number; buyerFunded: boolean; sellerFunded: boolean }>("GET", route`/deals/${id}/state?escrow=${escrow}`),
   stats: () => req<DeskStats>("GET", "/stats"),
   makers: () => req<Maker[]>("GET", "/makers"),
   setMaker: (body: { action: "list" | "unlist"; address: Address; name: string; issuedAt: number; signature: Hex }) =>
     req<{ address: Address; name: string; listed: boolean }>("POST", "/makers", body),
-  activity: (after: number | null) => req<{ cursor: number; events: ActivityEvent[] }>("GET", after === null ? "/activity" : `/activity?after=${after}`),
-  referrals: (address: string) => req<ReferralSummary>("GET", `/referrals/${address}`),
-  reportSettled: (rfqId: string, txHash: string) => req<{ ok: true; txHash: Hex }>("POST", `/rfqs/${rfqId}/settled`, { txHash }),
+  activity: (after: number | null) => req<{ cursor: number; events: ActivityEvent[] }>("GET", after === null ? "/activity" : route`/activity?after=${after}`),
+  referrals: (address: string) => req<ReferralSummary>("GET", route`/referrals/${address}`),
+  reportSettled: (rfqId: string, txHash: string) => req<{ ok: true; txHash: Hex }>("POST", route`/rfqs/${rfqId}/settled`, { txHash }),
   relayDeposit: (body: unknown) => req<{ txHash: Hex; dealId: Hex }>("POST", "/relay/deposit", body),
 };
