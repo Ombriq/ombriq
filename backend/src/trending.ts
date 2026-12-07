@@ -76,9 +76,9 @@ export type Trending = ReturnType<typeof createTrending>;
 
 /**
  * Dollar price of a Montra launch (its pool's last trade, at the pair's dollar price), from Montra's public API.
- * null for a token Montra doesn't know. Cached for 60 s, bounded.
+ * null for a token Montra doesn't know. Cached for 15 s (as fresh as the site reads prices), bounded.
  */
-export function createLaunchPrices(fetchJson: Fetch = defaultFetch, ttlMs = 60_000, nowMs = () => Date.now()) {
+export function createLaunchPrices(fetchJson: Fetch = defaultFetch, ttlMs = 15_000, nowMs = () => Date.now()) {
   const cache = new Map<string, { at: number; p: Promise<number | null> }>();
   return function launchUsd(address: string): Promise<number | null> {
     const k = address.toLowerCase();

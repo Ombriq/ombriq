@@ -4,6 +4,7 @@ import { Link, usePoll } from "../lib/ui.tsx";
 import { TokenAvatar } from "../pages/Terminal.tsx";
 import { count, pct, price, usd } from "./format.ts";
 import { PageHead } from "./PageHead.tsx";
+import { PRICE_REFRESH_MS } from "../lib/market.ts";
 
 /**
  * Stocks: the tokenized stocks with their own order books on Hyperliquid. Pick one, see it live, and check what
@@ -157,7 +158,7 @@ function SizeCheck({ m }: { m: MarketRow }) {
 }
 
 export function Stocks() {
-  const markets = usePoll(() => api.markets(), 30_000, []);
+  const markets = usePoll(() => api.markets(), PRICE_REFRESH_MS, []);
   const list = useMemo(() => (markets.data ?? []).filter((m) => (m.kind === "stock" || m.kind === "etf") && m.ref), [markets.data]);
   const [sym, setSym] = useState(() => new URLSearchParams(location.search).get("symbol"));
   const m = list.find((x) => x.symbol === sym) ?? list[0] ?? null;

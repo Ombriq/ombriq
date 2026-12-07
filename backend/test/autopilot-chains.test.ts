@@ -24,7 +24,12 @@ const posting = (id: string, chainId: number, payToken: Address, sizeUsd: number
   expiresAt: NOW + 3600,
 });
 
-function pilot(cfg: AutopilotConfig, balances: Record<string, bigint>, hyperEvm: AutopilotDeps["hyperEvm"] = { chainId: 999, usdc: USDC, kntq: HE_KNTQ }) {
+function pilot(
+  cfg: AutopilotConfig,
+  balances: Record<string, bigint>,
+  hyperEvm: AutopilotDeps["hyperEvm"] = { chainId: 999, usdc: USDC, kntq: HE_KNTQ },
+  log?: (line: string) => void,
+) {
   const seen: { balance: string[]; quote: (number | undefined)[] } = { balance: [], quote: [] };
   const agent = { address: ME } as unknown as OtcAgent;
   const p = new Autopilot(agent, cfg, {
@@ -48,6 +53,7 @@ function pilot(cfg: AutopilotConfig, balances: Record<string, bigint>, hyperEvm:
     kntq: L2_KNTQ,
     hyperEvm,
     now: () => NOW,
+    log,
   });
   return { p, seen };
 }
@@ -83,6 +89,28 @@ describe("autopilot on the HyperEVM stocks desk", () => {
     const r = await p.tick();
     assert.equal(r.actions.length, 0);
     assert.match(r.skipped.join("\n"), /doesn't run the HyperEVM stocks desk/);
+  });
+
+  it("logs a skip when it appears, not again every tick while it stays (the report keeps them all)", async () => {
+    const lines: string[] = [];
+    const balances: Record<string, bigint> = {};
+    const rule = { side: "sell" as const, chain: "hyperevm" as const, token: STOCK, payWith: "USDC" as const, maxTotal: "100", maxPerDeal: "50", priceVsMarketPct: 1.5 };
+    const { p } = pilot({ rules: [rule] }, balances, undefined, (l) => lines.push(l));
+    // how many times the log said the wallet can't cover posting he-usdc
+    const short = () => lines.filter((l) => /he-usdc: wallet doesn't hold enough/.test(l)).length;
+    const first = await p.tick();
+    const second = await p.tick();
+    assert.ok(first.skipped.some((s) => /he-usdc: wallet doesn't hold enough/.test(s)));
+    assert.deepEqual(second.skipped, first.skipped);
+    assert.equal(short(), 1, lines.join(" | "));
+    // funded: it answers (and logs that); empty again: the skip is new again, so it is logged again
+    balances[STOCK] = 10n ** 21n;
+    const funded = await p.tick();
+    assert.equal(funded.actions.length, 1);
+    assert.ok(lines.includes(funded.actions[0]));
+    delete balances[STOCK];
+    await p.tick();
+    assert.equal(short(), 2, lines.join(" | "));
   });
 
   it("keeps Elysium rules off HyperEVM postings", async () => {

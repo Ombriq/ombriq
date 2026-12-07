@@ -35,7 +35,7 @@ export function marketRoutes(app: Hono, x: Ctx) {
       // Montra's price for the crypto that isn't a quote asset (LiquidV, BLOB, ...)
       Promise.all(list.map((m) => (m.kind === "crypto" && m.priceUsd == null ? launchPrices(m.address) : Promise.resolve(null)))),
     ]);
-    c.header("cache-control", "public, max-age=30");
+    c.header("cache-control", "public, max-age=15"); // prices: as fresh as the site reads them
     return c.json(
       list.map((m, i) => {
         const r = refs[i];
@@ -134,7 +134,7 @@ export function marketRoutes(app: Hono, x: Ctx) {
     if (!(range in RANGES)) return c.json({ error: "range must be one of " + Object.keys(RANGES).join(", ") }, 400);
     try {
       const q = await refQuote(m.ref, range);
-      c.header("cache-control", "public, max-age=30");
+      c.header("cache-control", "public, max-age=15");
       return c.json({ symbol: m.symbol, range, ...q });
     } catch (e) {
       return c.json({ error: (e as Error).message }, 502);

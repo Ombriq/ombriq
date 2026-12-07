@@ -5,6 +5,7 @@ import { Scramble, useTilt } from "../lib/motion.tsx";
 import { Copy, Link, navigate, usePoll } from "../lib/ui.tsx";
 import { bundledLogo } from "../lib/tokens.ts";
 import { pct, price, usd } from "./format.ts";
+import { PRICE_REFRESH_MS } from "../lib/market.ts";
 
 /**
  * The front page. One object per screen: the mark, cast in 3D, with the markets drifting around it; a statement;
@@ -882,7 +883,7 @@ function useDesk(): Desk {
 export function Home() {
   const desk = useDesk();
   const trending = usePoll(() => api.explore("trending"), 60_000, []);
-  const markets = usePoll(() => api.markets(), 60_000, []);
+  const markets = usePoll(() => api.markets(), PRICE_REFRESH_MS, []);
   const ticks = useMemo(() => ticksFrom(trending.data?.rows ?? null, markets.data ?? null), [trending.data, markets.data]);
   // Enter opens the desk, as the door says
   useEffect(() => {

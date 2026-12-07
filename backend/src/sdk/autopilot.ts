@@ -219,6 +219,9 @@ export class Autopilot {
     this.deps.log?.(line);
   }
 
+  /** what the last tick skipped: a reason is logged when it appears, not again every tick while it stays */
+  private lastSkipped = new Set<string>();
+
   private async units(token: Address, whole: string, chainId?: number) {
     const d = await this.deps.decimals(token, chainId);
     this.decCache.set(`${chainId ?? ""}:${token.toLowerCase()}`, d);
@@ -415,7 +418,11 @@ export class Autopilot {
       const f = (v: bigint) => (dec === undefined ? v.toString() : formatUnits(v, dec));
       report.totals.push({ rule: i + 1, side: r.side, token: r.token, done: f(done), pending: f(pending), left: (Number(r.maxTotal) - Number(f(done)) - Number(f(pending))).toString() });
     });
-    for (const line of [...report.actions, ...report.skipped]) this.log(line);
+    for (const line of report.actions) this.log(line);
+    // the report keeps every skip; the log only shows the new ones (the same posting skipped for the same reason
+    // every 30 seconds would bury everything else)
+    for (const line of report.skipped) if (!this.lastSkipped.has(line)) this.log(line);
+    this.lastSkipped = new Set(report.skipped);
     return report;
   }
 

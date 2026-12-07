@@ -65,8 +65,8 @@ const defaultFetch: Fetch = async (url) => {
   return r.json();
 };
 
-/** Cached lookups (60s), bounded so a flood of addresses can't grow memory. */
-export function createTokenMarkets(fetchJson: Fetch = defaultFetch, ttlMs = 60_000) {
+/** Cached lookups (15 s, as fresh as the site reads prices), bounded so a flood of addresses can't grow memory. */
+export function createTokenMarkets(fetchJson: Fetch = defaultFetch, ttlMs = 15_000) {
   const cache = new Map<string, { at: number; p: Promise<TokenMarket> }>();
   return function market(address: Address): Promise<TokenMarket> {
     const key = getAddress(address);

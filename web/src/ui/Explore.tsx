@@ -4,6 +4,7 @@ import { api, type ActivityEvent, type ExploreRow, type ExploreTab, type MarketR
 import { Link, navigate, usePoll } from "../lib/ui.tsx";
 import { ago, count, left, pct, price, usd } from "./format.ts";
 import { bundledLogo } from "../lib/tokens.ts";
+import { PRICE_REFRESH_MS } from "../lib/market.ts";
 
 type Tab = ExploreTab | "stocks";
 const TABS: { id: Tab; label: string }[] = [
@@ -351,7 +352,7 @@ export function Explore() {
 
   const board = usePoll(() => (tab === "stocks" ? Promise.resolve(null) : api.explore(tab)), 20_000, [tab]);
   const trending = usePoll(() => api.explore("trending"), 30_000, []);
-  const markets = usePoll(() => api.markets(), 60_000, []);
+  const markets = usePoll(() => api.markets(), PRICE_REFRESH_MS, []);
   // only the rows of the tab on screen: a switch shows the skeleton, never the last tab's rows
   const rows = tab === "stocks" ? [] : board.data && board.data.tab === tab ? board.data.rows : null;
   const filtered = rows === null ? null : quote === "any" ? rows : rows.filter((r) => r.quote.symbol === quote);

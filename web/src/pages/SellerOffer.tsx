@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
+import { formatUnits, getAddress, isAddress, parseUnits, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { useAccount } from "wagmi";
 import { api, ApiError, withRetry, type Rfq } from "../lib/api.ts";
 import { RoomGate } from "../ui/PrivateRoom.tsx";
-import { chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
+import { balanceOf, chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
+import { amountField, marketTotal, payUsdOf, suggestAmount } from "../lib/quote-fill.ts";
 import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, seal, sideOf, unb64, type Offer } from "../lib/sealed.ts";
 import { BuyerAnswer } from "./BuyerAnswer.tsx";
@@ -39,6 +41,59 @@ export function SellerOffer({ id }: { id: string }) {
   const onElysium = !!rfq && !isHyperEvm(rfq.chainId);
   const market = useMarket(onElysium ? rfq.token : null);
   const payUsd = usePayUsd(onElysium ? rfq.payToken : null);
+
+  // The wallet connected in the header is this form's wallet too: no second "Connect" click
+  const { address: connected } = useAccount();
+  useEffect(() => {
+    if (!connected) return;
+    // the payout follows the wallet unless the seller typed another address
+    setPayout((p) => (!p || (wallet !== null && p.toLowerCase() === wallet.toLowerCase()) ? connected : p));
+    setWallet(connected);
+  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the wallet holds of the token asked for (null = not known yet)
+  const [held, setHeld] = useState<bigint | null>(null);
+  useEffect(() => {
+    setHeld(null);
+    if (!rfq || !wallet || !isAddress(wallet)) return;
+    let alive = true;
+    balanceOf(rfq.token as Address, getAddress(wallet), rfq.chainId).then(
+      (b) => alive && setHeld(b),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [rfq, wallet]);
+
+  // Filled in from the wallet and the market price until the seller types in that field themselves
+  const [amountTyped, setAmountTyped] = useState(false);
+  const [priceTyped, setPriceTyped] = useState(false);
+  const remaining = rfq?.amount ? BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0") : null;
+  const asksAmount = !!rfq && (!rfq.amount || rfq.partial); // the form asks how many tokens
+  const suggested =
+    rfq && tok && asksAmount
+      ? suggestAmount({ held, left: rfq.amount ? remaining : null, sizeUsd: rfq.amount ? null : rfq.sizeUsd, priceUsd: market?.priceUsd ?? null, decimals: tok.decimals })
+      : null;
+  useEffect(() => {
+    if (!amountTyped && suggested !== null && tok) setOfferAmount(amountField(suggested, tok.decimals));
+  }, [suggested, amountTyped, tok]);
+  // the amount the price is for: the whole request, or what the seller offers (empty on a partial one = all that's left)
+  let quoted: bigint | null = null;
+  if (rfq && tok) {
+    if (!asksAmount) quoted = rfq.amount ? BigInt(rfq.amount) : null;
+    else
+      try {
+        quoted = offerAmount.trim() ? parseUnits(offerAmount.replace(/[,\s]/g, ""), tok.decimals) : rfq.amount ? remaining : null;
+      } catch {
+        quoted = null;
+      }
+  }
+  const atMarket =
+    rfq && tok && pay ? marketTotal({ amount: quoted, decimals: tok.decimals, priceUsd: market?.priceUsd ?? null, payUsd: payUsdOf(market, rfq.payToken as Address, payUsd), payDecimals: pay.decimals }) : null;
+  useEffect(() => {
+    if (!priceTyped && atMarket !== null) setPrice(atMarket);
+  }, [atMarket, priceTyped]);
 
   useEffect(() => {
     withRetry(() => api.getRfq(id), setLoadErr)
@@ -129,10 +184,8 @@ export function SellerOffer({ id }: { id: string }) {
 
   const left = rfq.expiresAt - now;
   const open = rfq.status === "open" && left > 0;
-  const unit =
-    price && Number(price) > 0 && (rfq.amount || Number(offerAmount) > 0)
-      ? Number(price.replace(/,/g, "")) / (rfq.amount ? Number(formatUnits(BigInt(rfq.amount), tok.decimals)) : Number(offerAmount.replace(/,/g, "")))
-      : null;
+  // per token, for the amount this quote covers (a partial request: what the seller offers, not the whole request)
+  const unit = quoted !== null && quoted > 0n && Number(price.replace(/,/g, "")) > 0 ? Number(price.replace(/,/g, "")) / Number(formatUnits(quoted, tok.decimals)) : null;
 
   return (
     <div className="narrow">
@@ -212,6 +265,14 @@ export function SellerOffer({ id }: { id: string }) {
             </div>
           )}
           <Err msg={connect.error} />
+          {wallet && held !== null && (
+            <p className="muted small">
+              {held === 0n
+                ? `${short(wallet)} holds no ${tok.symbol}.`
+                : `${short(wallet)} holds ${fmtAmount(held, tok.decimals, 4)} ${tok.symbol}${quoted !== null && held < quoted ? ", less than this quote covers" : ""}.`}
+              {held > 0n && atMarket !== null && !priceTyped && " Amount and price are filled in at the market price: change them before you send if you like."}
+            </p>
+          )}
 
           {rfq.amount && rfq.partial && (
             <label>
@@ -219,25 +280,51 @@ export function SellerOffer({ id }: { id: string }) {
               <span className="muted">
                 (partial fills allowed: up to {fmtAmount(BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0"), tok.decimals, 4)} left; empty = all of it)
               </span>
-              <input value={offerAmount} onChange={(e) => setOfferAmount(e.target.value)} inputMode="decimal" placeholder={fmtAmount(BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0"), tok.decimals, 4)} />
+              <input
+                value={offerAmount}
+                onChange={(e) => {
+                  setAmountTyped(true);
+                  setOfferAmount(e.target.value);
+                }}
+                inputMode="decimal"
+                placeholder={fmtAmount(BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0"), tok.decimals, 4)}
+              />
             </label>
           )}
           {!rfq.amount && (
             <label>
               How many {tok.symbol} are you offering? <span className="muted">(the buyer asked for about ${(rfq.sizeUsd ?? 0).toLocaleString("en-US")} worth)</span>
-              <input value={offerAmount} onChange={(e) => setOfferAmount(e.target.value)} inputMode="decimal" placeholder="0" required />
+              <input
+                value={offerAmount}
+                onChange={(e) => {
+                  setAmountTyped(true);
+                  setOfferAmount(e.target.value);
+                }}
+                inputMode="decimal"
+                placeholder="0"
+                required
+              />
             </label>
           )}
           <label>
-            Total price ({pay.symbol}) for {rfq.amount ? `the full ${fmtAmount(rfq.amount, tok.decimals, 2)}` : "your"} {tok.symbol}
-            <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0.0" required />
+            Total price ({pay.symbol}) for {rfq.amount && !rfq.partial ? `the full ${fmtAmount(rfq.amount, tok.decimals, 2)}` : "your"} {tok.symbol}
+            <input
+              value={price}
+              onChange={(e) => {
+                setPriceTyped(true);
+                setPrice(e.target.value);
+              }}
+              inputMode="decimal"
+              placeholder="0.0"
+              required
+            />
             {unit !== null && Number.isFinite(unit) && (
               <small className="muted">
                 ≈ {unit.toPrecision(6)} {pay.symbol} per {tok.symbol}
                 {(() => {
                   try {
-                    const amt = rfq.amount && !(rfq.partial && offerAmount.trim()) ? BigInt(rfq.amount) : parseUnits(offerAmount.replace(/[,\s]/g, "") || "0", tok.decimals);
-                    const pct = vsMarket({ market, amount: amt, tokenDecimals: tok.decimals, price: parseUnits(price.replace(/,/g, ""), pay.decimals), payToken: rfq.payToken, payDecimals: pay.decimals, payUsd });
+                    if (quoted === null) return null;
+                    const pct = vsMarket({ market, amount: quoted, tokenDecimals: tok.decimals, price: parseUnits(price.replace(/,/g, ""), pay.decimals), payToken: rfq.payToken, payDecimals: pay.decimals, payUsd });
                     return pct === null ? null : ` · ${vsLabel(pct)}`;
                   } catch {
                     return null;

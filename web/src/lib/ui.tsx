@@ -96,10 +96,17 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[]) {
         .then((d) => alive && (setData(d), setError(null)))
         .catch((e) => alive && setError(e?.shortMessage ?? e?.message ?? String(e)));
     void tick();
-    const id = setInterval(tick, ms);
+    // keeps going in the background (deal and quote watchers rely on it), and reads again the moment the tab is
+    // back in view: browsers slow background timers, so what it shows on return is never a stale number
+    const id = setInterval(() => void tick(), ms);
+    const back = () => {
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener("visibilitychange", back);
     return () => {
       alive = false;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", back);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

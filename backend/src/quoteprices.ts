@@ -4,7 +4,7 @@ import { MONTRA } from "./elysium.ts";
 /**
  * Dollar prices of Elysium's quote assets (HYPE, KNTQ, the tokenized stocks, ...), from Montra's public API
  * (`/api/config`), which prices them from Hyperliquid's own markets (HyperCore). Reference only: deals settle
- * at the sealed price. Cached for 60 s; concurrent misses share one request.
+ * at the sealed price. Cached for 15 s (as fresh as the site reads prices); concurrent misses share one request.
  */
 export interface QuoteUsd {
   address: Address;
@@ -45,7 +45,7 @@ const defaultFetch: Fetch = async (url) => {
   return r.json();
 };
 
-export function createQuotePrices(fetchJson: Fetch = defaultFetch, ttlMs = 60_000, nowMs = () => Date.now()) {
+export function createQuotePrices(fetchJson: Fetch = defaultFetch, ttlMs = 15_000, nowMs = () => Date.now()) {
   let hit: { at: number; p: Promise<Map<string, QuoteUsd>> } | null = null;
   const all = () => {
     if (!hit || nowMs() - hit.at >= ttlMs) {

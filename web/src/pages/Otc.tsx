@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMarket } from "../lib/market.ts";
+import { everyRefresh, useMarket } from "../lib/market.ts";
 import { HYPEREVM_PAY, payLabel, payLogo, payTitle, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { DexImpact } from "./DexImpact.tsx";
 import { allMarkets, HYPEREVM_STOCKS, type KnownToken } from "../lib/tokens.ts";
@@ -214,12 +214,19 @@ function useStockPrice(symbol: string | null): number | null {
     setPx(null);
     if (!symbol) return;
     let alive = true;
-    api.markets().then(
-      (rows) => alive && setPx(rows.find((r) => r.symbol === symbol)?.ref?.price ?? null),
-      () => {},
+    // kept fresh like every price on screen; a failed read keeps the last price
+    const stop = everyRefresh(() =>
+      api.markets().then(
+        (rows) => {
+          const p = rows.find((r) => r.symbol === symbol)?.ref?.price ?? null;
+          if (alive && p !== null) setPx(p);
+        },
+        () => {},
+      ),
     );
     return () => {
       alive = false;
+      stop();
     };
   }, [symbol]);
   return px;

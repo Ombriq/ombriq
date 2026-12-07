@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { mention } from "../lib/brand.tsx";
-import { marketOf } from "../lib/market.ts";
+import { everyRefresh, marketOf } from "../lib/market.ts";
 import { type KnownToken, allMarkets } from "../lib/tokens.ts";
 import type { TokenMarket } from "../lib/api.ts";
 import { dexImpact } from "../lib/vs-market.ts";
@@ -28,9 +28,13 @@ export function Slippage() {
 
   useEffect(() => {
     let alive = true;
-    for (const t of allMarkets()) void marketOf(t.address).then((m) => alive && setMarkets((s) => ({ ...s, [t.address]: m })));
+    // every market's price kept fresh; a failed read keeps the last one
+    const stop = everyRefresh(() => {
+      for (const t of allMarkets()) void marketOf(t.address).then((m) => alive && setMarkets((s) => (m || !(t.address in s) ? { ...s, [t.address]: m } : s)));
+    });
     return () => {
       alive = false;
+      stop();
     };
   }, []);
 
