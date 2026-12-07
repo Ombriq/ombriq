@@ -87,15 +87,6 @@ body.rm .dx-head .eyebrow {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.pg-idx::before,
-body.rm .doc > .label::before,
-body.rm .dx-head .label::before,
-body.rm .dx-head .eyebrow::before {
-  content: "";
-  width: 28px;
-  height: 1px;
-  background: currentColor;
-}
 .rm .pg-head h1,
 body.rm .doc > h1,
 body.rm .dx-head h1 {

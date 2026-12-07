@@ -211,7 +211,9 @@ export function merkleProof(leaves: bigint[], leaf: bigint): MerkleProof {
   const at = t.indexOf(leaf);
   if (at < 0) throw new Error("not in the tree");
   const p = t.generateProof(at);
-  return { root: t.root, depth: BigInt(t.depth), index: BigInt(p.index), siblings: [...p.siblings, ...Array(MAX_DEPTH - p.siblings.length).fill(0n)] };
+  // LeanIMT reads the index from the path bits, and a tree of one leaf has none: NaN, where the leaf is at 0
+  const index = Number.isNaN(p.index) ? 0 : p.index;
+  return { root: t.root, depth: BigInt(t.depth), index: BigInt(index), siblings: [...p.siblings, ...Array(MAX_DEPTH - p.siblings.length).fill(0n)] };
 }
 
 /* ------------------------------------------------------------------ withdrawals */

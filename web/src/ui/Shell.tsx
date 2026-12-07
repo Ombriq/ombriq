@@ -16,6 +16,7 @@ const MAIN: { to: string; label: string; match?: RegExp }[] = [
   { to: "/mine", label: "Portfolio" },
 ];
 const MORE: { to: string; label: string; hint: string }[] = [
+  { to: "/shielded", label: "Shielded pool", hint: "Move HYPE to a new wallet with no link back" },
   { to: "/stats", label: "Stats", hint: "Deals, volume, fees and burns, read from the chain" },
   { to: "/refer", label: "Refer and earn", hint: "Half the fee on every deal you bring" },
   { to: "/makers", label: "Become a maker", hint: "Quote requests by rule with the autopilot" },
@@ -154,7 +155,7 @@ export function RoomTop({ path }: { path: string }) {
 
 /** The footer: the name large, the whole site in four columns, and the desk's chains. */
 const FOOT: [string, [string, string][]][] = [
-  ["Trade", [["/otc", "The desk"], ["/otc/stocks", "Stocks desk"], ["/app", "Open requests"], ["/stocks", "Stocks"], ["/markets", "Markets"], ["/swap", "Veil swap"], ["/bridge", "Bridge"]]],
+  ["Trade", [["/otc", "The desk"], ["/otc/stocks", "Stocks desk"], ["/app", "Open requests"], ["/stocks", "Stocks"], ["/markets", "Markets"], ["/swap", "Veil swap"], ["/shielded", "Shielded pool"], ["/bridge", "Bridge"]]],
   ["Yours", [["/mine", "Portfolio"], ["/refer", "Refer and earn"], ["/makers", "Become a maker"], ["/slippage", "Slippage calculator"]]],
   ["Read", [["/how", "How it works"], ["/security", "Security"], ["/docs", "Docs"], ["/stats", "Stats"], ["/roadmap", "Roadmap"]]],
   ["Build", [["/developers", "MCP server and SDK"], ["/api/openapi.json", "API reference"]]],

@@ -127,6 +127,15 @@ it("merkle proofs pad to the circuit depth and refuse leaves that aren't there",
   assert.equal(rootOf([7n]), 7n);
 });
 
+it("proves the only leaf of a one-leaf tree (the first deposit) at index 0", () => {
+  const p = merkleProof([7n], 7n);
+  assert.equal(p.index, 0n);
+  assert.equal(p.depth, 0n);
+  assert.equal(p.root, 7n);
+  assert.equal(p.siblings.length, 32);
+  assert.ok(p.siblings.every((s) => s === 0n));
+});
+
 it("the relay fee: the rate, the minimum, and the pool's cap", () => {
   const t = { feeBps: 50, minFee: parseEther("0.001").toString(), maxFeeBps: 100 };
   assert.equal(relayFeeFor(parseEther("1"), t), 50n);

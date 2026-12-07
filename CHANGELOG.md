@@ -2,10 +2,13 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
-## 2026-12-07: forms that fill themselves in
+## 2026-12-07: the shielded pool, and forms that fill themselves in
 
+- **The shielded pool is open** at [/shielded](https://ombriq.com/shielded). Deposit HYPE from one wallet, then withdraw it to a new wallet with nothing on-chain linking the two. The proof is made in your browser, and a relayer sends the withdrawal, so the new wallet needs no HYPE for gas. The contracts are Privacy Pools as 0xbow published them, with their ceremony keys: the [entrypoint](https://elysium.kinetiq.xyz/explorer/address/0xAb9fD92cB9Fee93E72C4e0aE5CC3eE12593d151A) and the [HYPE pool](https://elysium.kinetiq.xyz/explorer/address/0xfF196F9125aEaFBEF41358548bDFD953b800D766). Their owner is the 2-day [`FeeTimelock`](https://elysium.kinetiq.xyz/explorer/address/0xa6a22940945F1940Cab4E9AbE3a733735AC6e022) behind the team's Safe. A deposit is 0.1 to 100 HYPE. It can be withdrawn privately an hour after it lands, and the wallet that made it can always take it back. The relay fee is 0.5%, at least 0.001 HYPE, so a private withdrawal is at least 0.1 HYPE. The first one, [`0xd48c…30cd`](https://elysium.kinetiq.xyz/explorer/tx/0xd48cb4e9efe362766f2e4ad45968a635af6b77dc2193ad897101f23da3f130cd), was sent by the relayer, not the wallet that deposited.
+- A withdrawal can't leave less than 0.1 HYPE behind in the pool. Less than that couldn't be withdrawn privately later.
 - **Every quote and request form fills itself in** from the wallet connected in the header. Quoting to sell fills in what the request still needs, up to what you hold. Quoting to buy fills in what your pay token buys, keeping 0.005 HYPE for gas. The /otc desks (tokens and stocks), /trade and the new-request panel fill in your size the same way. The total is filled in at the market price, until you type in a field yourself. Forms that move funds straight away (bridge, swap) still wait for you to enter the amount.
 - **Prices stay live.** Every price on the site is read again every 15 seconds, and at once when you come back to the tab. The server's price caches are 15 seconds too. /trade used to read the price only once, when you picked the token.
+- The front page has no scroll counters any more, and its section list shows only on screens wide enough that it never covers the content. Page labels lose the line in front of them.
 - Quotes on a partial request are compared with the market for the amount quoted, not the whole request. The maker bot logs a skipped request once, not on every tick.
 
 ## 2026-12-06: locked-token sales, and the fee vault on a multisig

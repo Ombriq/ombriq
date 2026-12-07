@@ -1522,13 +1522,9 @@ main.rm-main:has(.h3) ~ .rm-foot {
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-.h3-rail .pct {
-  color: var(--rm-accent);
-  font-size: 12px;
-}
 .h3-rail .track {
   position: absolute;
-  top: 26px;
+  top: 0;
   bottom: 0;
   right: -12px;
   width: 1px;
@@ -1550,7 +1546,8 @@ main.rm-main:has(.h3) ~ .rm-foot {
 .h3-rail a.is-on {
   color: var(--rm-accent);
 }
-@media (min-width: 1620px) {
+/* only where the margin beside the page is wide enough that it never sits on the content */
+@media (min-width: 2000px) {
   .h3-rail {
     display: flex;
   }

@@ -360,12 +360,6 @@ function How() {
     <section className="h4-how" id="how" ref={ref} aria-labelledby="how-h">
       <div className="h4-how-sticky">
         <div className="rm-wrap h4-how-in">
-          <div className="h4-how-top rm-code">
-            <span />
-            <span>
-              step <b>{String(step + 1).padStart(2, "0")}</b> / 04
-            </span>
-          </div>
           <svg className="h4-graph" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
             {/* the fan of lines coming into the room */}
             {Array.from({ length: 9 }, (_, i) => (
@@ -853,7 +847,6 @@ function Rail() {
   }, []);
   return (
     <nav className="h3-rail rm-code" aria-label="On this page">
-      <span className="pct">{String(Math.round(p * 100)).padStart(3, "0")}</span>
       <span className="track">
         <i style={{ transform: `scaleY(${p})` }} />
       </span>

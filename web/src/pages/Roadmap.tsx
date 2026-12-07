@@ -81,7 +81,8 @@ const PHASES: { n: string; title: string; blurb: string; items: Item[] }[] = [
     title: "XL: unlinkable settlement",
     blurb: "The long game: deals that can't be traced back, built carefully and tested first.",
     items: [
-      { t: "Shielded settlement pool", d: "Pay and get paid through a zero-knowledge pool so settlement can't be linked to your wallet.", s: "research", size: "XL", doc: "shielded-pool" },
+      { t: "Shielded pool for HYPE", d: "HYPE goes in from one wallet and out to another through a zero-knowledge pool, with no link between the two.", s: "live", size: "XL", doc: "shielded-pool" },
+      { t: "Settlement through the pool", d: "Pay and get paid through the shielded pool, so a deal can't be linked to your wallet.", s: "research", size: "XL", doc: "shielded-pool" },
       { t: "Independent relayer network", d: "Anyone can run a relayer by bonding the token; misbehaviour is slashed.", s: "research", size: "XL", doc: "relayer-network" },
     ],
   },

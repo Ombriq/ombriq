@@ -202,10 +202,11 @@ const DOCS: Doc[] = [
   },
   {
     id: "shielded-pool",
-    title: "Shielded settlement pool",
-    status: "Planned",
+    page: { to: "/shielded", label: "Open the shielded pool" },
+    title: "Shielded pool",
+    status: "Live",
     half: "privacy",
-    what: "A pool where HYPE goes in from one wallet and comes out to another, with a zero-knowledge proof instead of a visible link between the two. Deals settle through it, so the payment can't be traced back to the wallet that funded it.",
+    what: "A pool where HYPE goes in from one wallet and comes out to another, with a zero-knowledge proof instead of a visible link between the two. Next, deals settle through it, so a payment can't be traced back to the wallet that funded it.",
     how: [
       "You deposit HYPE into the pool. Your notes come from one signature in your wallet, so there is nothing to back up.",
       "A withdrawal proves you own a note in the pool, and that its deposit is in the association set, without revealing which deposit was yours. The desk's relayer sends it, so the receiving wallet needs no HYPE.",
@@ -217,7 +218,7 @@ const DOCS: Doc[] = [
       { who: "Projects", text: "Treasuries and funds can buy their own token without broadcasting it." },
       { who: BRAND.name, text: "Turns 'private, not anonymous' into private end to end. The biggest step on the privacy half." },
     ],
-    risks: "Zero-knowledge systems are hard to get right and carry legal questions. It ships only after a dedicated security and legal review, and may launch with deposit limits.",
+    risks: "Zero-knowledge systems are hard to get right. The contracts are Privacy Pools as 0xbow published them, owned by the 2-day timelock behind the team's Safe; one deposit through this site is at most 100 HYPE, and a deposit can always be taken back by the wallet that made it.",
   },
   {
     id: "token",
@@ -998,7 +999,8 @@ GET  ${origin}/api/openapi.json         the full spec`}</Code>
               </tbody>
             </table>
             <p className="dx-note">
-              Making settlement itself private needs zero-knowledge tech. That's the shielded pool in <a href="#coming" onClick={go("coming")}>In development</a>.
+              Making settlement itself private needs zero-knowledge tech. The <Link to="/shielded">shielded pool</Link> is that first step: HYPE moves
+              between your wallets with no link on-chain. Settling deals through it is next.
             </p>
           </Sect>
 

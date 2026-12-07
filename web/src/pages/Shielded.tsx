@@ -64,7 +64,9 @@ function WithdrawForm({ note, info, pkey, owner, onDone }: { note: Note; info: S
           ? `This note holds ${hype(note.value)} HYPE.`
           : feeBps === null
             ? `Withdraw at least ${hype(info.relay.smallest)} HYPE at a time (or take the note back publicly).`
-            : !recipient
+            : value < note.value && note.value - value < BigInt(info.relay.smallest)
+              ? `That leaves ${hype(note.value - value)} HYPE, too little to withdraw privately later. Withdraw all of it, or leave at least ${hype(info.relay.smallest)} HYPE.`
+              : !recipient
               ? "Enter the wallet that should receive the HYPE."
               : null;
   const run = useAction(async () => {
