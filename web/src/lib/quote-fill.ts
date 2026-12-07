@@ -60,6 +60,28 @@ export function suggestAmount(o: {
   return o.held < need ? o.held : need;
 }
 
+/** HYPE a buyer paying in HYPE keeps back for the gas of the deposit itself. */
+export const HYPE_GAS_RESERVE = 5_000_000_000_000_000n; // 0.005 HYPE
+
+/**
+ * How many tokens a buyer's balance of the pay token buys at market (the fee comes out of the seller's proceeds, so the
+ * buyer pays only the price). Paying in HYPE keeps HYPE_GAS_RESERVE back for gas. null without prices.
+ */
+export function affordable(o: {
+  payHeld: bigint | null;
+  payToken: Address;
+  payDecimals: number;
+  payUsd: number | null;
+  priceUsd: number | null;
+  decimals: number;
+}): bigint | null {
+  if (o.payHeld === null || !o.payUsd || !o.priceUsd || o.priceUsd <= 0) return null;
+  const spendable = o.payToken === zeroAddress ? o.payHeld - HYPE_GAS_RESERVE : o.payHeld;
+  if (spendable <= 0n) return 0n;
+  const s = plain((Number(formatUnits(spendable, o.payDecimals)) * o.payUsd) / o.priceUsd, Math.min(o.decimals, 8));
+  return s ? parseUnits(s, o.decimals) : 0n;
+}
+
 /** The total price at market for `amount` tokens, in the pay token, as an input string; null without prices. */
 export function marketTotal(o: {
   amount: bigint | null;
@@ -71,4 +93,23 @@ export function marketTotal(o: {
   if (!o.amount || o.amount <= 0n || !o.priceUsd || !o.payUsd) return null;
   const total = (Number(formatUnits(o.amount, o.decimals)) * o.priceUsd) / o.payUsd;
   return plain(total, Math.min(o.payDecimals, 8));
+}
+
+/** How a total price for an amount compares with the market, in percent (negative = under); null without prices. */
+export function vsAt(o: { amount: bigint | null; decimals: number; total: bigint | null; payDecimals: number; priceUsd: number | null; payUsd: number | null }): number | null {
+  if (!o.amount || o.amount <= 0n || !o.total || o.total <= 0n || !o.priceUsd || !o.payUsd) return null;
+  const unitUsd = (Number(formatUnits(o.total, o.payDecimals)) * o.payUsd) / Number(formatUnits(o.amount, o.decimals));
+  return Number.isFinite(unitUsd) && unitUsd > 0 ? (unitUsd / o.priceUsd - 1) * 100 : null;
+}
+
+/**
+ * A buy request's size in whole dollars from what the wallet holds of the pay token (HYPE keeps its gas reserve);
+ * null under the desk's $5 minimum or without a price.
+ */
+export function buyUsdFrom(o: { payHeld: bigint | null; payToken: Address; payDecimals: number; payUsd: number | null }): string | null {
+  if (o.payHeld === null || !o.payUsd) return null;
+  const spendable = o.payToken === zeroAddress ? o.payHeld - HYPE_GAS_RESERVE : o.payHeld;
+  if (spendable <= 0n) return null;
+  const usd = Math.floor(Number(formatUnits(spendable, o.payDecimals)) * o.payUsd);
+  return Number.isFinite(usd) && usd >= 5 ? String(usd) : null;
 }

@@ -2,6 +2,12 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-07: forms that fill themselves in
+
+- **Every quote and request form fills itself in** from the wallet connected in the header. Quoting to sell fills in what the request still needs, up to what you hold. Quoting to buy fills in what your pay token buys, keeping 0.005 HYPE for gas. The /otc desks (tokens and stocks), /trade and the new-request panel fill in your size the same way. The total is filled in at the market price, until you type in a field yourself. Forms that move funds straight away (bridge, swap) still wait for you to enter the amount.
+- **Prices stay live.** Every price on the site is read again every 15 seconds, and at once when you come back to the tab. The server's price caches are 15 seconds too. /trade used to read the price only once, when you picked the token.
+- Quotes on a partial request are compared with the market for the amount quoted, not the whole request. The maker bot logs a skipped request once, not on every tick.
+
 ## 2026-12-06: locked-token sales, and the fee vault on a multisig
 
 - **Locked-token OTC is live.** A seller can attach an unlock schedule to a sell request: the tokens unlock evenly from the deal's start to its end date, and none can be claimed before the cliff. The buyer pays through [`LockedOtc`](https://elysium.kinetiq.xyz/explorer/address/0x9B1E1f1bC1a9997D9cC2CfC24AaF921d8c2eFe21), and the tokens settle into a contract made for that one deal, which releases them to the buyer as they unlock. Nobody, us included, can move them early. If the seller never delivers, the buyer reclaims the payment after the deadline. Positions are on [/locks](https://ombriq.com/locks).

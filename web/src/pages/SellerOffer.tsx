@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { formatUnits, getAddress, isAddress, parseUnits, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { useAccount } from "wagmi";
 import { api, ApiError, withRetry, type Rfq } from "../lib/api.ts";
 import { RoomGate } from "../ui/PrivateRoom.tsx";
-import { balanceOf, chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
-import { amountField, marketTotal, payUsdOf, suggestAmount } from "../lib/quote-fill.ts";
+import { chainName, connectWallet, deskFor, ghostSupported, isHyperEvm, NO_GHOST, tokenInfo, type DeskInfo, type TokenInfo } from "../lib/chain.ts";
+import { amountField, marketTotal, suggestAmount, vsAt } from "../lib/quote-fill.ts";
+import { useConnected, useFill, useHeld } from "../lib/autofill.ts";
 import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, seal, sideOf, unb64, type Offer } from "../lib/sealed.ts";
 import { BuyerAnswer } from "./BuyerAnswer.tsx";
-import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
+import { useDealPrices, vsLabel } from "../lib/market.ts";
 import { saved } from "../lib/store.ts";
 import { Err, fmtAmount, fmtLeft, navigate, Pill, short, useAction, useNow } from "../lib/ui.tsx";
 import { toast } from "../lib/toast.tsx";
@@ -37,13 +37,12 @@ export function SellerOffer({ id }: { id: string }) {
   const [offerAmount, setOfferAmount] = useState("");
   const [payout, setPayout] = useState("");
   const [message, setMessage] = useState("");
-  // DEX reference prices are Elysium's; a HyperEVM stock has its HyperCore book instead (see /stocks)
-  const onElysium = !!rfq && !isHyperEvm(rfq.chainId);
-  const market = useMarket(onElysium ? rfq.token : null);
-  const payUsd = usePayUsd(onElysium ? rfq.payToken : null);
+  // Each token at its own live price, on either desk: an Elysium token from its DEX pool, a HyperEVM stock from
+  // its book on HyperCore; the pay token at its own price (USDC at a dollar)
+  const { priceUsd, payUsd } = useDealPrices(rfq?.token as Address | undefined, rfq?.payToken as Address | undefined, rfq?.chainId);
 
   // The wallet connected in the header is this form's wallet too: no second "Connect" click
-  const { address: connected } = useAccount();
+  const connected = useConnected();
   useEffect(() => {
     if (!connected) return;
     // the payout follows the wallet unless the seller typed another address
@@ -51,20 +50,8 @@ export function SellerOffer({ id }: { id: string }) {
     setWallet(connected);
   }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // What the wallet holds of the token asked for (null = not known yet)
-  const [held, setHeld] = useState<bigint | null>(null);
-  useEffect(() => {
-    setHeld(null);
-    if (!rfq || !wallet || !isAddress(wallet)) return;
-    let alive = true;
-    balanceOf(rfq.token as Address, getAddress(wallet), rfq.chainId).then(
-      (b) => alive && setHeld(b),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [rfq, wallet]);
+  // What the wallet holds of the token asked for, kept fresh (null = not known yet)
+  const held = useHeld(rfq?.token as Address | undefined, wallet, rfq?.chainId);
 
   // Filled in from the wallet and the market price until the seller types in that field themselves
   const [amountTyped, setAmountTyped] = useState(false);
@@ -72,12 +59,8 @@ export function SellerOffer({ id }: { id: string }) {
   const remaining = rfq?.amount ? BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0") : null;
   const asksAmount = !!rfq && (!rfq.amount || rfq.partial); // the form asks how many tokens
   const suggested =
-    rfq && tok && asksAmount
-      ? suggestAmount({ held, left: rfq.amount ? remaining : null, sizeUsd: rfq.amount ? null : rfq.sizeUsd, priceUsd: market?.priceUsd ?? null, decimals: tok.decimals })
-      : null;
-  useEffect(() => {
-    if (!amountTyped && suggested !== null && tok) setOfferAmount(amountField(suggested, tok.decimals));
-  }, [suggested, amountTyped, tok]);
+    rfq && tok && asksAmount ? suggestAmount({ held, left: rfq.amount ? remaining : null, sizeUsd: rfq.amount ? null : rfq.sizeUsd, priceUsd, decimals: tok.decimals }) : null;
+  useFill(suggested !== null && tok ? amountField(suggested, tok.decimals) : null, amountTyped, setOfferAmount);
   // the amount the price is for: the whole request, or what the seller offers (empty on a partial one = all that's left)
   let quoted: bigint | null = null;
   if (rfq && tok) {
@@ -89,11 +72,8 @@ export function SellerOffer({ id }: { id: string }) {
         quoted = null;
       }
   }
-  const atMarket =
-    rfq && tok && pay ? marketTotal({ amount: quoted, decimals: tok.decimals, priceUsd: market?.priceUsd ?? null, payUsd: payUsdOf(market, rfq.payToken as Address, payUsd), payDecimals: pay.decimals }) : null;
-  useEffect(() => {
-    if (!priceTyped && atMarket !== null) setPrice(atMarket);
-  }, [atMarket, priceTyped]);
+  const atMarket = tok && pay ? marketTotal({ amount: quoted, decimals: tok.decimals, priceUsd, payUsd, payDecimals: pay.decimals }) : null;
+  useFill(atMarket, priceTyped, setPrice);
 
   useEffect(() => {
     withRetry(() => api.getRfq(id), setLoadErr)
@@ -324,7 +304,7 @@ export function SellerOffer({ id }: { id: string }) {
                 {(() => {
                   try {
                     if (quoted === null) return null;
-                    const pct = vsMarket({ market, amount: quoted, tokenDecimals: tok.decimals, price: parseUnits(price.replace(/,/g, ""), pay.decimals), payToken: rfq.payToken, payDecimals: pay.decimals, payUsd });
+                    const pct = vsAt({ amount: quoted, decimals: tok.decimals, total: parseUnits(price.replace(/,/g, ""), pay.decimals), payDecimals: pay.decimals, priceUsd, payUsd });
                     return pct === null ? null : ` · ${vsLabel(pct)}`;
                   } catch {
                     return null;

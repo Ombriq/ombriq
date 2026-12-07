@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { getAddress, parseUnits, type Address } from "viem";
+import { getAddress, parseUnits, zeroAddress, type Address } from "viem";
 import { api } from "../lib/api.ts";
 import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { newBoxKeys, toUrl } from "../lib/sealed.ts";
 import { saved } from "../lib/store.ts";
-import { Err, navigate, useAction } from "../lib/ui.tsx";
+import { Err, fmtAmount, navigate, useAction } from "../lib/ui.tsx";
+import { useDealPrices } from "../lib/market.ts";
+import { affordable, amountField } from "../lib/quote-fill.ts";
+import { useConnected, useFill, useHeld } from "../lib/autofill.ts";
 import { TokenAvatar } from "./Terminal.tsx";
 import { PAY_TITLE, payLabel, payLogo, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { toast } from "../lib/toast.tsx";
-import { allMarkets } from "../lib/tokens.ts";
+import { allMarkets, PAY_TOKENS } from "../lib/tokens.ts";
 import { TokenPicker } from "../ui/TokenPicker.tsx";
 import { describeLock, lockedOpen, monthSeconds } from "../lib/locked.ts";
 
@@ -59,6 +62,28 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
   const plan = { cliffSeconds: monthSeconds(Math.min(cliffM, endM)), endSeconds: monthSeconds(endM) };
   const payOpts = usePayOptions(["HYPE", "KNTQ"], info?.address);
   useKeepPayValid(pay, payOpts.options, setPay);
+
+  // The size fills itself in from the wallet connected in the header until it's typed in: on a sale all of the token
+  // it holds, on a buy what its balance of the pay token buys at the market price
+  const connected = useConnected();
+  const [amountTyped, setAmountTyped] = useState(false);
+  const payAddr: Address | null = pay === "HYPE" ? zeroAddress : pay === "KNTQ" ? PAY_TOKENS[1]!.address : payOpts.platform;
+  const { priceUsd, payUsd } = useDealPrices(side === "buy" ? info?.address : null, payAddr);
+  const held = useHeld(side === "sell" ? info?.address : null, connected);
+  const payHeld = useHeld(side === "buy" ? payAddr : null, connected);
+  const canBuy = side === "buy" && info && payAddr ? affordable({ payHeld, payToken: payAddr, payDecimals: 18, payUsd, priceUsd, decimals: info.decimals }) : null;
+  const sized = side === "sell" ? held : canBuy;
+  useFill(info && sized !== null && sized > 0n ? amountField(sized, info.decimals) : null, amountTyped, setAmount, true);
+  const heldNote =
+    !connected || !info
+      ? null
+      : side === "sell"
+        ? held !== null
+          ? `Your wallet holds ${fmtAmount(held, info.decimals, 4)} ${info.symbol}.`
+          : null
+        : payHeld !== null
+          ? `Your wallet holds ${fmtAmount(payHeld, 18, 4)} ${payLabel(pay)}${canBuy !== null && canBuy > 0n ? `: about ${fmtAmount(canBuy, info.decimals, 4)} ${info.symbol} at the market price` : ""}.`
+          : null;
 
   useEffect(() => {
     if (picking) return;
@@ -112,10 +137,10 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
         </div>
 
         <div className="side-switch">
-          <button type="button" className={side === "buy" ? "on buy" : ""} onClick={() => setSide("buy")}>
+          <button type="button" className={side === "buy" ? "on buy" : ""} onClick={() => (setSide("buy"), setAmountTyped(false))}>
             Buy
           </button>
-          <button type="button" className={side === "sell" ? "on sell" : ""} onClick={() => setSide("sell")}>
+          <button type="button" className={side === "sell" ? "on sell" : ""} onClick={() => (setSide("sell"), setAmountTyped(false))}>
             Sell privately
           </button>
         </div>
@@ -145,7 +170,18 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
 
         <label className="field">
           <span>Size {info && <em>{info.symbol}</em>}</span>
-          <input className="big" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="250,000" inputMode="decimal" required />
+          <input
+            className="big"
+            value={amount}
+            onChange={(e) => {
+              setAmountTyped(true);
+              setAmount(e.target.value);
+            }}
+            placeholder="250,000"
+            inputMode="decimal"
+            required
+          />
+          {heldNote && <small className="muted">{heldNote}</small>}
         </label>
 
         <div className="row2">

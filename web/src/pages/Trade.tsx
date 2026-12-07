@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHead } from "../ui/PageHead.tsx";
 import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
-import { api, type Rfq, type ServerConfig, type TokenMarket } from "../lib/api.ts";
+import { api, type Rfq, type ServerConfig } from "../lib/api.ts";
 import { KeyButton } from "../lib/buttons.tsx";
 import { balanceOfAsset, connectWallet, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { parseIntent, WINDOWS } from "../lib/describe.ts";
@@ -13,7 +13,9 @@ import { Err, fmtLeft, Link, navigate, useAction, useNow, usePoll } from "../lib
 import { TokenAvatar } from "./Terminal.tsx";
 import { DexImpact } from "./DexImpact.tsx";
 import { swapUrl } from "../lib/dex.ts";
-import { useMarket } from "../lib/market.ts";
+import { PRICE_REFRESH_MS, useMarket } from "../lib/market.ts";
+import { amountField, buyUsdFrom } from "../lib/quote-fill.ts";
+import { useFill } from "../lib/autofill.ts";
 import { PAY_TITLE, payLabel, payLogo, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { toast } from "../lib/toast.tsx";
 
@@ -50,7 +52,6 @@ export function Trade() {
   const [caInput, setCaInput] = useState(init.ca ?? "");
   const [token, setToken] = useState<TokenInfo | null>(null);
   const [tokErr, setTokErr] = useState<string | null>(null);
-  const [mkt, setMkt] = useState<TokenMarket | null>(null);
   const [pay, setPay] = useState<PaySymbol>("HYPE");
   const [size, setSize] = useState(""); // USD on buy, tokens on sell
   const [win, setWin] = useState(86400);
@@ -69,7 +70,6 @@ export function Trade() {
   const ca = isAddress(caInput.trim()) ? getAddress(caInput.trim()) : null;
   useEffect(() => {
     setToken(null);
-    setMkt(null);
     setTokErr(null);
     if (!ca) return;
     let alive = true;
@@ -77,14 +77,13 @@ export function Trade() {
       (t) => alive && setToken(t),
       (e) => alive && setTokErr(e.message),
     );
-    api.tokenMarket(ca).then(
-      (m) => alive && setMkt(m),
-      () => {},
-    );
     return () => {
       alive = false;
     };
   }, [ca]);
+
+  // its market, kept fresh like every price on the site
+  const mkt = useMarket(ca);
 
   // keep the URL shareable: /trade?ca=…&side=…
   useEffect(() => {
@@ -114,7 +113,7 @@ export function Trade() {
       ]);
       return { hype, kntq, toks: Object.fromEntries(watch.map((t, i) => [t, toks[i]])) as Record<string, bigint | null> };
     },
-    20_000,
+    PRICE_REFRESH_MS,
     [account, kntqAddr, watch.join()],
   );
 
@@ -139,17 +138,36 @@ export function Trade() {
         : balances.data.hype !== null && hypeUsd
           ? Number(formatUnits(balances.data.hype, 18)) * hypeUsd
           : null;
+  // The size fills itself in from the wallet (all of the token on a sale, what the pay token is worth on a buy) until
+  // the user sets it: typing, a preset, or the describe box
+  const [sizeTyped, setSizeTyped] = useState(false);
+  const payAddr: Address | null = pay === "HYPE" ? zeroAddress : pay === "KNTQ" ? kntqAddr : payOpts.platform;
+  const payHeld = !balances.data ? null : pay === "HYPE" ? balances.data.hype : pay === "KNTQ" ? balances.data.kntq : platformBal;
+  const payUsd = pay === "HYPE" ? hypeUsd : pay === "KNTQ" ? kntqUsd : (platformMkt?.priceUsd ?? null);
+  const sizeSuggestion =
+    side === "sell"
+      ? token && tokenBal !== null && tokenBal > 0n
+        ? amountField(tokenBal, token.decimals)
+        : null
+      : payAddr
+        ? buyUsdFrom({ payHeld, payToken: payAddr, payDecimals: 18, payUsd })
+        : null;
+  useFill(sizeSuggestion, sizeTyped, setSize, true);
+  const setSizeBy = (v: string) => {
+    setSizeTyped(true);
+    setSize(v);
+  };
   const sizeNum = Number(size.replace(/[,\s$]/g, ""));
   const estimate = !size || !Number.isFinite(sizeNum) || sizeNum <= 0 || !price ? null : side === "buy" ? sizeNum / price : sizeNum * price;
 
   const preset = (pct: number) => {
     if (side === "buy") {
       if (buyingPower === null) return;
-      setSize(String(Math.floor((buyingPower * pct) / 100)));
+      setSizeBy(String(Math.floor((buyingPower * pct) / 100)));
     } else {
       if (tokenBal === null || !token) return;
       const v = (tokenBal * BigInt(pct)) / 100n;
-      setSize(formatUnits(v, token.decimals));
+      setSizeBy(formatUnits(v, token.decimals));
     }
   };
 
@@ -167,9 +185,9 @@ export function Trade() {
     if (it.pay) setPay(it.pay);
     if (it.window && (WINDOWS as readonly number[]).includes(it.window)) setWin(it.window);
     const s = it.side ?? side;
-    if (s === "buy" && it.usd) setSize(String(it.usd));
-    if (s === "sell" && it.amount) setSize(it.amount);
-    if (s === "sell" && !it.amount && it.usd && price) setSize(String(+(it.usd / price).toPrecision(6)));
+    if (s === "buy" && it.usd) setSizeBy(String(it.usd));
+    if (s === "sell" && it.amount) setSizeBy(it.amount);
+    if (s === "sell" && !it.amount && it.usd && price) setSizeBy(String(+(it.usd / price).toPrecision(6)));
   };
 
   const connect = useAction(async () => {
@@ -218,6 +236,7 @@ export function Trade() {
     setSide("sell");
     setCaInput(a);
     setSize("");
+    setSizeTyped(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -303,10 +322,10 @@ export function Trade() {
           <div className="tr-ticket-head">
             <h2>Order ticket</h2>
             <div className="seg-mini" role="tablist">
-              <button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "on buy" : ""} onClick={() => (setSide("buy"), setSize(""))}>
+              <button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "on buy" : ""} onClick={() => (setSide("buy"), setSize(""), setSizeTyped(false))}>
                 Buy
               </button>
-              <button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "on sell" : ""} onClick={() => (setSide("sell"), setSize(""))}>
+              <button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "on sell" : ""} onClick={() => (setSide("sell"), setSize(""), setSizeTyped(false))}>
                 Sell
               </button>
             </div>
@@ -387,7 +406,7 @@ export function Trade() {
 
           <label className="tr-label">
             {side === "buy" ? "Size (USD)" : `Amount (${sym})`}
-            <input className="tr-input big" value={size} onChange={(e) => setSize(e.target.value)} inputMode="decimal" placeholder="0" aria-label={side === "buy" ? "Size in USD" : "Amount of tokens"} />
+            <input className="tr-input big" value={size} onChange={(e) => setSizeBy(e.target.value)} inputMode="decimal" placeholder="0" aria-label={side === "buy" ? "Size in USD" : "Amount of tokens"} />
           </label>
           <div className="tr-presets">
             {PRESETS.map((p) => (

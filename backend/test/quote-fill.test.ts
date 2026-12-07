@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseUnits, zeroAddress } from "viem";
-import { amountField, marketTotal, payUsdOf, suggestAmount, type MarketPrices } from "../../web/src/lib/quote-fill.ts";
+import { affordable, amountField, buyUsdFrom, marketTotal, payUsdOf, suggestAmount, vsAt, type MarketPrices } from "../../web/src/lib/quote-fill.ts";
 
 // The seller's quote form fills itself in from the wallet and the market price (web/src/pages/SellerOffer.tsx).
 const KNTQ = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
@@ -57,5 +57,40 @@ describe("filling in a seller's quote", () => {
     assert.equal(amountField(t("1.23456789"), 18), "1.234567");
     assert.equal(amountField(123456789n, 6), "123.456789");
     assert.equal(amountField(5n, 18), "0.000000000000000005"); // smaller than the rounding: shown whole
+  });
+});
+
+// The buyer's side and the request forms (BuyerAnswer, /otc, /trade, the new-request sheet).
+describe("filling in a buyer's quote and a request", () => {
+  const USDC = "0xb88339CB7199b77E23DB6E890353E22632Ba630f";
+
+  it("buys what the pay token balance is worth at market, keeping HYPE back for gas", () => {
+    // 1.005 HYPE, 0.005 kept for gas: $60 of a $2 token
+    assert.equal(affordable({ payHeld: t("1.005"), payToken: zeroAddress, payDecimals: 18, payUsd: 60, priceUsd: 2, decimals: 18 }), t("30"));
+    assert.equal(affordable({ payHeld: t("100"), payToken: KNTQ, payDecimals: 18, payUsd: 0.2, priceUsd: 0.5, decimals: 18 }), t("40"));
+    assert.equal(affordable({ payHeld: 250_000_000n, payToken: USDC, payDecimals: 6, payUsd: 1, priceUsd: 125, decimals: 18 }), t("2"));
+  });
+
+  it("buys nothing on less HYPE than the gas reserve, and doesn't guess without prices", () => {
+    assert.equal(affordable({ payHeld: t("0.004"), payToken: zeroAddress, payDecimals: 18, payUsd: 60, priceUsd: 2, decimals: 18 }), 0n);
+    assert.equal(affordable({ payHeld: t("1"), payToken: zeroAddress, payDecimals: 18, payUsd: null, priceUsd: 2, decimals: 18 }), null);
+    assert.equal(affordable({ payHeld: t("1"), payToken: zeroAddress, payDecimals: 18, payUsd: 60, priceUsd: null, decimals: 18 }), null);
+    assert.equal(affordable({ payHeld: null, payToken: zeroAddress, payDecimals: 18, payUsd: 60, priceUsd: 2, decimals: 18 }), null);
+  });
+
+  it("compares a total for the amount quoted with the market, not the whole listing", () => {
+    const at = (total: bigint) => vsAt({ amount: t("10"), decimals: 18, total, payDecimals: 6, priceUsd: 2, payUsd: 1 });
+    assert.ok(Math.abs(at(21_000_000n)! - 5) < 1e-9); // $2.10 a token on a $2 market
+    assert.ok(Math.abs(at(19_000_000n)! + 5) < 1e-9);
+    assert.equal(vsAt({ amount: 0n, decimals: 18, total: 1n, payDecimals: 6, priceUsd: 2, payUsd: 1 }), null);
+    assert.equal(vsAt({ amount: t("1"), decimals: 18, total: 1n, payDecimals: 6, priceUsd: null, payUsd: 1 }), null);
+  });
+
+  it("sizes a buy request in whole dollars from the wallet, and not under the $5 minimum", () => {
+    assert.equal(buyUsdFrom({ payHeld: t("1.005"), payToken: zeroAddress, payDecimals: 18, payUsd: 60 }), "60");
+    assert.equal(buyUsdFrom({ payHeld: 1_234_560_000n, payToken: USDC, payDecimals: 6, payUsd: 1 }), "1234");
+    assert.equal(buyUsdFrom({ payHeld: t("0.05"), payToken: zeroAddress, payDecimals: 18, payUsd: 60 }), null); // $2.70 after gas
+    assert.equal(buyUsdFrom({ payHeld: null, payToken: zeroAddress, payDecimals: 18, payUsd: 60 }), null);
+    assert.equal(buyUsdFrom({ payHeld: t("1"), payToken: zeroAddress, payDecimals: 18, payUsd: null }), null);
   });
 });

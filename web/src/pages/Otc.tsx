@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { everyRefresh, useMarket } from "../lib/market.ts";
+import { everyRefresh, useDealPrices, useMarket } from "../lib/market.ts";
+import { amountField, buyUsdFrom } from "../lib/quote-fill.ts";
+import { useConnected, useFill, useHeld } from "../lib/autofill.ts";
 import { HYPEREVM_PAY, payLabel, payLogo, payTitle, useKeepPayValid, usePayOptions, type PaySymbol } from "../lib/pay.ts";
 import { DexImpact } from "./DexImpact.tsx";
-import { allMarkets, HYPEREVM_STOCKS, type KnownToken } from "../lib/tokens.ts";
-import { getAddress, isAddress, parseUnits, type Address } from "viem";
+import { allMarkets, HYPEREVM_STOCKS, PAY_TOKENS, type KnownToken } from "../lib/tokens.ts";
+import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address } from "viem";
 import { api, type Rfq, type StockQuote } from "../lib/api.ts";
 import { chainName, HYPEREVM_ID, isHyperEvm, tokenInfo, type TokenInfo } from "../lib/chain.ts";
 import { newBoxKeys, sideOf, toUrl } from "../lib/sealed.ts";
 import { saved } from "../lib/store.ts";
-import { Err, Link, navigate, useAction } from "../lib/ui.tsx";
+import { Err, fmtAmount, Link, navigate, useAction } from "../lib/ui.tsx";
 import { compact, TokenAvatar } from "./Terminal.tsx";
 import { toast } from "../lib/toast.tsx";
 import { PageHead } from "../ui/PageHead.tsx";
@@ -30,6 +32,11 @@ const WINDOWS = [
   { label: "6 hours", s: 21600 },
   { label: "24 hours", s: 86400 },
 ];
+// the pay tokens' addresses: KNTQ on Elysium, USDC and KNTQ on HyperEVM
+const EL_KNTQ = PAY_TOKENS[1]!.address;
+const HE_USDC = PAY_TOKENS.find((p) => p.symbol === "USDC")!.address;
+const HE_KNTQ = PAY_TOKENS[3]!.address;
+
 const SIZES = [1_000, 10_000, 50_000, 250_000];
 
 // ───────────────────────── the block, as the room sees it ─────────────────────────
@@ -301,9 +308,32 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
   const elysiumPay = usePayOptions(["HYPE", "KNTQ"], token?.address);
   const payOpts = stocks ? { options: HYPEREVM_PAY } : elysiumPay;
   useKeepPayValid(pay, payOpts.options, setPay);
+  const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 0 : 2 })}`;
+  // The wallet connected in the header fills the size in, until the field is typed in (a size from the link counts as typed)
+  const connected = useConnected();
+  const [usdTyped, setUsdTyped] = useState(() => usd !== "");
+  const [amountTyped, setAmountTyped] = useState(() => amount !== "");
+  const payAddr: Address | null =
+    pay === "HYPE" ? zeroAddress : pay === "PLATFORM" ? (stocks ? null : elysiumPay.platform) : pay === "USDC" ? (stocks ? HE_USDC : null) : stocks ? HE_KNTQ : EL_KNTQ;
+  const payDecimals = pay === "USDC" ? 6 : 18;
+  const { payUsd } = useDealPrices(token?.address, payAddr, chainId ?? null);
+  // selling: what the wallet holds of the token; buying: what it holds of the pay token, in dollars
+  const tokenHeld = useHeld(side === "sell" ? token?.address : null, connected, chainId ?? null);
+  const payHeld = useHeld(side === "buy" ? payAddr : null, connected, chainId ?? null);
+  useFill(token && tokenHeld !== null && tokenHeld > 0n ? amountField(tokenHeld, token.decimals) : null, amountTyped, setAmount, true);
+  useFill(payAddr ? buyUsdFrom({ payHeld, payToken: payAddr, payDecimals, payUsd }) : null, usdTyped, setUsd, true);
   const usdNum = Number(usd.replace(/[,\s$]/g, ""));
   const amtNum = Number(amount.replace(/[,\s]/g, ""));
   const sellUsd = pxUsd && amtNum > 0 ? amtNum * pxUsd : null;
+  const heldNote = !connected
+    ? null
+    : side === "sell"
+      ? token && tokenHeld !== null
+        ? `Your wallet holds ${fmtAmount(tokenHeld, token.decimals, 4)} ${token.symbol}.`
+        : null
+      : payHeld !== null
+        ? `Your wallet holds ${fmtAmount(payHeld, payDecimals, 4)} ${payLabel(pay)}${payUsd ? ` ≈ ${money(Number(formatUnits(payHeld, payDecimals)) * payUsd)}` : ""}.`
+        : null;
 
   const submit = useAction(async () => {
     if (!token) throw new Error("Select the token first.");
@@ -333,7 +363,6 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
     tokenInfo(getAddress(a), chainId).then((t) => n === pickSeq.current && setToken(t), () => {});
   };
   const quick = known.slice(0, 9);
-  const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 0 : 2 })}`;
   const sizeText = side === "buy" ? (usdNum > 0 ? money(usdNum) : null) : amtNum > 0 ? `${amtNum.toLocaleString("en-US")} ${token?.symbol ?? ""}` : null;
   const sizeHint = side === "sell" && sellUsd ? `≈ ${money(sellUsd)}` : null;
 
@@ -422,16 +451,40 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
               <span className="rm-sr">{side === "buy" ? "Amount in US dollars" : "Amount of tokens"}</span>
               {side === "buy" && <span className="cur">$</span>}
               {side === "buy" ? (
-                <input value={usd} onChange={(e) => setUsd(e.target.value)} inputMode="decimal" placeholder="0" />
+                <input
+                  value={usd}
+                  onChange={(e) => {
+                    setUsdTyped(true);
+                    setUsd(e.target.value);
+                  }}
+                  inputMode="decimal"
+                  placeholder="0"
+                />
               ) : (
-                <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0" />
+                <input
+                  value={amount}
+                  onChange={(e) => {
+                    setAmountTyped(true);
+                    setAmount(e.target.value);
+                  }}
+                  inputMode="decimal"
+                  placeholder="0"
+                />
               )}
               <span className="unit rm-code">{side === "buy" ? "USD" : (token?.symbol ?? "tokens")}</span>
             </label>
             {side === "buy" ? (
               <div className="dk-sizes">
                 {SIZES.map((v) => (
-                  <button key={v} type="button" className={usdNum === v ? "is-on" : ""} onClick={() => setUsd(String(v))}>
+                  <button
+                    key={v}
+                    type="button"
+                    className={usdNum === v ? "is-on" : ""}
+                    onClick={() => {
+                      setUsdTyped(true);
+                      setUsd(String(v));
+                    }}
+                  >
                     {money(v)}
                   </button>
                 ))}
@@ -439,6 +492,7 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
             ) : (
               <p className="dk-hint rm-code">{sellUsd ? `≈ ${money(sellUsd)} at the market price` : token ? "Enter the number of tokens." : "Choose the token first."}</p>
             )}
+            {heldNote && <p className="dk-hint rm-code">{heldNote}</p>}
             {stocks ? (
               <BookImpact
                 symbol={known.find((m) => m.address.toLowerCase() === token?.address.toLowerCase())?.symbol ?? null}
