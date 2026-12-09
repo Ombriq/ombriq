@@ -17,17 +17,17 @@
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
-    "@zk-kit/lean-imt": "2.2.3",
+    "@zk-kit/lean-imt": "2.2.5",
     "hono": "^4.13.23",
     "poseidon-lite": "0.3.0",
     "tweetnacl": "^1.0.3",
-    "viem": "^2.58.8",
+    "viem": "^2.58.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
-    "snarkjs": "0.7.5",
+    "snarkjs": "0.7.6",
     "typescript": "^7.0.2"
   },
   "private": true
