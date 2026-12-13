@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { clientIp as visitorIp } from "../client-ip.ts";
 import { RelayError } from "../relayer.ts";
 import { BadRequest, type Ctx } from "./context.ts";
 
@@ -17,10 +18,8 @@ export function useMiddleware(app: Hono, x: Ctx) {
   app.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }));
 
   // ── tiny per-client rate limits: writes, and the routes that cost an RPC call ──
-  // The client IP comes from the proxy: X-Real-IP, else the LAST X-Forwarded-For entry (the one the
-  // proxy appended). The first entry is whatever the client sent, so it can't be trusted.
-  const clientIp = (c: Context) =>
-    c.req.header("x-real-ip")?.trim() || c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || "local";
+  // The client IP comes from the proxy, or from Cloudflare when the proxy's peer is Cloudflare (client-ip.ts).
+  const clientIp = (c: Context) => visitorIp((n) => c.req.header(n));
   const hits = new Map<string, { n: number; reset: number }>();
   let lastPrune = 0;
   /** Seconds until a client's window resets (sent as Retry-After so well-behaved clients wait, not hammer). */
