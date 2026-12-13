@@ -241,6 +241,26 @@ const DOCS: Doc[] = [
     risks: "Burns depend on desk volume. Nothing here is a promise of value.",
   },
   {
+    id: "private-room",
+    page: { to: "/app", label: "Enter the private room" },
+    title: "Private room",
+    status: "Live",
+    half: "privacy",
+    what: `Requests that only makers holding at least 1,000,000 $${PLATFORM_TOKEN.symbol} can see and quote. Everyone else never sees them: not in the request list, the share cards or the community feed.`,
+    how: [
+      `To see private requests, open Requests (/app), connect a wallet holding at least 1,000,000 $${PLATFORM_TOKEN.symbol} and press "Enter the private room". Your wallet signs one message: no transaction, no gas, nothing sent.`,
+      "The desk checks the holding on Elysium and gives your browser tab a pass for 6 hours. Private requests then show in the list, marked private, and you quote them like any other.",
+      `To post one, switch on "Private room" in the request form at /otc before you open it. Anyone can post a private request; only holders can see it.`,
+      "Agents enter with their own key through the SDK, and the MCP server's post tools take private.",
+    ],
+    impact: [
+      { who: "Traders", text: "A request can go to a smaller circle of makers with skin in the game, instead of the whole desk." },
+      { who: "Holders", text: `Holding $${PLATFORM_TOKEN.symbol} opens flow nobody else sees.` },
+      { who: BRAND.name, text: "Gives the token a use on the desk itself, beyond the fee discount and the burn." },
+    ],
+    risks: "Fewer makers see a private request, so it may get fewer quotes. Prices are encrypted either way: the room limits who sees the request, not who can read a price.",
+  },
+  {
     id: "locked-otc",
     page: { to: "/locks", label: "See your locked tokens" },
     title: "Locked-token OTC for teams",
@@ -510,7 +530,11 @@ const DOC_FAQ: [string, string][] = [
   ["What is Elysium?", "Hyperliquid's rollup on HyperEVM, with HYPE as gas. Bring HYPE from HyperEVM on the Bridge page in one signature."],
   ["Is it anonymous?", "Private, not anonymous. Prices stay encrypted while you negotiate. Once someone deposits, the deal is public on chain like any other transaction."],
   ["What happens if the other side never deposits?", "Nothing moves until both sides are in. After the deadline, whoever deposited takes their own funds back with a refund call."],
-  ["Do I need the token?", `No. The desk works without $${PLATFORM_TOKEN.symbol}. Holding it only takes 0.5% off your fee once it launches.`],
+  ["Do I need the token?", `No. The desk works without $${PLATFORM_TOKEN.symbol}. Holding the minimum takes 0.5% off your fee, and 1,000,000 opens the private room.`],
+  [
+    "Where is the private room?",
+    `On Requests (ombriq.com/app). Connect a wallet holding at least 1,000,000 $${PLATFORM_TOKEN.symbol} and press "Enter the private room" above the list: one signature, no gas, and the pass lasts 6 hours. To post a private request, switch on "Private room" in the form at ombriq.com/otc.`,
+  ],
 ];
 
 function useActiveSection(ids: readonly string[]) {
@@ -738,6 +762,11 @@ export function Docs() {
               Opening a request returns a key link. It is the only way into your request: whoever holds it can read the quotes and take one.
               It's saved in this browser; export it if you switch devices.
             </p>
+            <p className="dx-p">
+              <b>Private requests.</b> Switch on <i>Private room</i> in the form before you open the request, and only makers holding at least
+              1,000,000 ${PLATFORM_TOKEN.symbol} see it and can quote it. It stays off the public list, the share cards and the community feed.
+              Anyone can post one. <a href="#private-room" onClick={go("private-room")}>How the private room works →</a>
+            </p>
           </Sect>
 
           <Sect id="sealed" n={num("sealed")} title="Encrypted quotes">
@@ -846,6 +875,10 @@ export function Docs() {
                 public on-chain and on the <Link to="/stats">stats page</Link>.
               </li>
               <li>If the buyer or the seller holds the minimum ${PLATFORM_TOKEN.symbol}, the fee drops by 0.5%.</li>
+              <li>
+                Holding 1,000,000 ${PLATFORM_TOKEN.symbol} opens the private room: requests only holders see and quote. Enter it from{" "}
+                <Link to="/app">Requests</Link> with one signature, no gas. <a href="#private-room" onClick={go("private-room")}>How it works →</a>
+              </li>
               <li>
                 <b>Paying in ${PLATFORM_TOKEN.symbol}:</b> a flat 1.5% at any size, and the contract burns it on the spot (sent to 0x…dEaD in the
                 settlement transaction). A referrer still gets half. The holder discount doesn't stack on top. <a href="#live" onClick={go("live")}>How it works →</a>
