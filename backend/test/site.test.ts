@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { Hono } from "hono";
-import { createSite } from "../src/site.ts";
+import { acceptedEncodings, createSite } from "../src/site.ts";
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "web-"));
@@ -27,6 +28,55 @@ it("serves built assets with long cache and the right type", async () => {
   const res = await setup().request("/assets/app-abc.js");
   assert.equal(res.headers.get("content-type"), "text/javascript; charset=utf-8");
   assert.match(res.headers.get("cache-control") ?? "", /immutable/);
+});
+
+it("sends big text files compressed: gzip at once, brotli once it's made, raw to a browser that takes neither", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "web-"));
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "index.html"), `<!doctype html><title>Ombriq</title><p>${"page ".repeat(400)}</p>`);
+  const big = `const app = ${JSON.stringify("x".repeat(50_000))};\n`.repeat(4);
+  writeFileSync(join(dir, "assets", "index-abc.js"), big);
+  writeFileSync(join(dir, "assets", "tiny-abc.js"), "console.log(1)");
+  writeFileSync(join(dir, "logo.png"), Buffer.alloc(4096, 7));
+  const site = createSite(new Hono(), dir);
+  const get = (p: string, ae?: string) => site.request(p, { headers: ae ? { "accept-encoding": ae } : {} });
+
+  const gz = await get("/assets/index-abc.js", "gzip");
+  assert.equal(gz.headers.get("content-encoding"), "gzip");
+  assert.equal(gz.headers.get("vary"), "accept-encoding");
+  const gzBytes = Buffer.from(await gz.arrayBuffer());
+  assert.ok(gzBytes.length < big.length / 10);
+  assert.equal(gunzipSync(gzBytes).toString(), big);
+
+  // brotli is made in the background after start: until then a browser taking both gets gzip
+  let br: Response | null = null;
+  for (let i = 0; i < 100 && !br; i++) {
+    const r = await get("/assets/index-abc.js", "gzip, deflate, br, zstd");
+    if (r.headers.get("content-encoding") === "br") br = r;
+    else await new Promise((ok) => setTimeout(ok, 20));
+  }
+  assert.ok(br, "brotli arrives");
+  assert.equal(brotliDecompressSync(Buffer.from(await br.arrayBuffer())).toString(), big);
+
+  const raw = await get("/assets/index-abc.js");
+  assert.equal(raw.headers.get("content-encoding"), null);
+  assert.equal(await raw.text(), big);
+  assert.equal((await get("/assets/index-abc.js", "gzip;q=0, identity")).headers.get("content-encoding"), null);
+  // too small to bother, and images are compressed already
+  assert.equal((await get("/assets/tiny-abc.js", "gzip")).headers.get("content-encoding"), null);
+  assert.equal((await get("/logo.png", "gzip")).headers.get("content-encoding"), null);
+
+  // the app's HTML too
+  const page = await get("/docs", "gzip, br");
+  assert.equal(page.headers.get("content-encoding"), "gzip");
+  assert.match(gunzipSync(Buffer.from(await page.arrayBuffer())).toString(), /<title>/);
+});
+
+it("reads Accept-Encoding as browsers write it", () => {
+  assert.deepEqual([...acceptedEncodings("gzip, deflate, br, zstd")], ["gzip", "deflate", "br", "zstd"]);
+  assert.deepEqual([...acceptedEncodings("br;q=1.0, gzip;q=0.8, *;q=0.1")], ["br", "gzip", "*"]);
+  assert.deepEqual([...acceptedEncodings("gzip;q=0, br;q=0.000")], []);
+  assert.deepEqual([...acceptedEncodings(undefined)], []);
 });
 
 it("falls back to index.html for client routes", async () => {

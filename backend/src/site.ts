@@ -1,8 +1,28 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { renderIndex, type SiteFacts } from "./seo.ts";
 import { extname, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants, gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { trimEnd } from "./text.ts";
+
+const brotli = promisify(brotliCompress);
+
+/** Text files worth compressing (images and fonts are compressed already). */
+const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".svg", ".json", ".txt"]);
+
+/** The encodings a browser's Accept-Encoding takes; one with q=0 is refused, as the header says. */
+export function acceptedEncodings(accept: string | null | undefined): Set<string> {
+  const ok = new Set<string>();
+  for (const part of (accept ?? "").toLowerCase().split(",")) {
+    const [name, ...params] = part.split(";").map((s) => s.trim());
+    if (!name) continue;
+    const q = params.find((p) => p.startsWith("q="));
+    if (q && !(Number(q.slice(2)) > 0)) continue;
+    ok.add(name);
+  }
+  return ok;
+}
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -137,6 +157,40 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
   walk(root);
   const index = (path: string) => renderIndex(readFileSync(join(root, "index.html"), "utf8"), path, trimEnd(publicUrl, "/"), facts);
 
+  // Compressed copies of the text files. The app's main bundle is 1.5 MB raw and about 0.37 MB in brotli, and
+  // on a slow line that is the difference between the page working and showing its bare fallback for a minute.
+  // gzip is made on first ask (milliseconds), brotli in the background after start (slower to make, smaller).
+  const packed = new Map<string, { gzip?: Buffer; br?: Buffer }>();
+  const worth = (full: string) => COMPRESSIBLE.has(extname(full)) && statSync(full).size >= 1024;
+  void (async () => {
+    // the biggest first: that's the app's own bundle and stylesheet, which every page loads
+    const todo = [...files].filter(([, full]) => worth(full)).sort((a, b) => statSync(b[1]).size - statSync(a[1]).size);
+    for (const [rel, full] of todo) {
+      try {
+        const raw = readFileSync(full);
+        const br = await brotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
+        packed.set(rel, { ...packed.get(rel), br });
+      } catch {
+        // served as gzip or raw instead
+      }
+    }
+  })();
+  /** The body for `rel` in the encoding the browser takes, and that encoding (null = as it is). */
+  const bodyFor = (rel: string, full: string, accept: string | undefined): { body: Buffer; encoding: "br" | "gzip" | null } => {
+    const raw = readFileSync(full);
+    if (!COMPRESSIBLE.has(extname(full)) || raw.length < 1024) return { body: raw, encoding: null };
+    const takes = acceptedEncodings(accept);
+    const have = packed.get(rel) ?? {};
+    if (takes.has("br") && have.br) return { body: have.br, encoding: "br" };
+    if (!takes.has("gzip")) return { body: raw, encoding: null };
+    const gz = have.gzip ?? gzipSync(raw, { level: 9 });
+    if (!have.gzip) packed.set(rel, { ...have, gzip: gz });
+    return { body: gz, encoding: "gzip" };
+  };
+  /** The app's HTML (made per request, a few kB), gzipped when the browser takes it. */
+  const htmlBody = (text: string, accept: string | undefined): { body: Buffer; encoding: "gzip" | null } =>
+    acceptedEncodings(accept).has("gzip") ? { body: gzipSync(Buffer.from(text)), encoding: "gzip" } : { body: Buffer.from(text), encoding: null };
+
   site.get("*", (c) => {
     let rel: string;
     try {
@@ -147,9 +201,12 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
     const file = files.get(rel);
     if (file) {
       const immutable = rel.startsWith("/assets/"); // hashed filenames from vite
-      return c.body(readFileSync(file), 200, {
+      const { body, encoding } = bodyFor(rel, file, c.req.header("accept-encoding"));
+      return c.body(new Uint8Array(body), 200, {
         "content-type": TYPES[extname(file)] ?? "application/octet-stream",
         "cache-control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
+        ...(COMPRESSIBLE.has(extname(file)) ? { vary: "accept-encoding" } : {}),
+        ...(encoding ? { "content-encoding": encoding } : {}),
       });
     }
     let html = index(rel);
@@ -191,7 +248,13 @@ export function createSite(api: Hono, webDist: string | null, publicUrl = "", fa
         .replace(/(<meta property="og:image" content=")[^"]*/, `$1${card}`)
         .replace(/(<meta name="twitter:image" content=")[^"]*/, `$1${card}`);
     }
-    return c.body(html, appPath(rel) ? 200 : 404, { "content-type": TYPES[".html"], "cache-control": "no-cache" });
+    const page = htmlBody(html, c.req.header("accept-encoding"));
+    return c.body(new Uint8Array(page.body), appPath(rel) ? 200 : 404, {
+      "content-type": TYPES[".html"],
+      "cache-control": "no-cache",
+      vary: "accept-encoding",
+      ...(page.encoding ? { "content-encoding": page.encoding } : {}),
+    });
   });
 
   return site;
