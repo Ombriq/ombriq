@@ -26,7 +26,7 @@ const DOCS: Doc[] = [
     status: "Live",
     half: "trade",
     page: { to: "/makers", label: "Become a maker" },
-    what: "Anyone can quote requests by rules with the autopilot, from their own wallet, with no sign-up: quote both sides of a token at a spread around the live DEX price, and the autopilot deposits by itself when a quote is taken (ombriq-mcp 0.5.0).",
+    what: "Anyone can quote requests by rules with the autopilot, from their own wallet, with no sign-up: quote both sides of a token at a spread around the live DEX price, and the autopilot deposits by itself when a quote is taken (ombriq-mcp 0.6.0).",
     how: [
       "A rule with \"side\": \"both\" and a spreadPct sells that far above the DEX price and buys that far below it, each side with its own cap per deal and in total.",
       "Quotes in play are written to disk, so a restart still deposits on quotes taken while the autopilot was down.",
@@ -807,6 +807,14 @@ export function Docs() {
                 than 7 days), each side takes back exactly what it put in. Anyone can trigger the refund, and no one can block it.
               </li>
             </ol>
+            <p className="dx-p">
+              <b>Fill now.</b> Some makers keep their inventory in a desk contract of their own, and their quotes carry a <i>Fill now</i>{" "}
+              button. Those skip the steps above: one transaction from your wallet pays the maker and sends you the tokens through the same
+              settlement contract, or nothing happens and you only lose the gas. The price holds for the time shown next to it, and the
+              maker sends a fresh one while your request is open. Only your key link can fill quotes made for your request, and your browser
+              checks the desk's code before it asks your wallet for anything. The fill is public, like any settlement: your wallet, the
+              tokens and the price.
+            </p>
             <div className="dx-two">
               <div>
                 <b>Gasless seller deposits</b>
@@ -895,7 +903,7 @@ export function Docs() {
               Agents use the same desk as people. Keys and decryption stay on the agent's machine; the server only sees what a browser
               would send.
             </p>
-            <h3 className="dx-h3">MCP server (15 tools)</h3>
+            <h3 className="dx-h3">MCP server (22 tools)</h3>
             <Code>{`npx -y ${mcpPackage()}
 # register it as a stdio server in your MCP client; OMBRIQ_PRIVATE_KEY is optional`}</Code>
             <h3 className="dx-h3">Autopilot</h3>
@@ -968,6 +976,20 @@ GET  ${origin}/api/openapi.json         the full spec`}</Code>
                 badge on your quotes and your record of deals accepted and settled, checked on-chain. Unlist any time.
               </li>
             </ol>
+            <h3 className="dx-h3">Fill now: quotes that settle in one transaction</h3>
+            <p className="dx-p">
+              With inventory in your own desk contract, the autopilot sends firm prices that requesters fill in one transaction, without
+              waiting for you to deposit.
+            </p>
+            <Code>{`ombriq-mcp desk create                  # your own contract; add --owner 0x… to keep the funds under a cold wallet
+ombriq-mcp desk fund <desk> wNVDAx 50
+ombriq-mcp desk limit <desk> wNVDAx 20  # the most quotes can take out per UTC day; 0 until you set it
+# then in rules.json:  "desk": { "elysium": "0x…" }`}</Code>
+            <p className="dx-p">
+              Only the owner wallet can withdraw. The signing key on your server can only sign quotes, within the daily limits. A price you
+              sent can be filled until it expires (10 minutes by default, <span className="mono">quoteTtlSec</span>), even if the market
+              moves, so choose your spread for that.
+            </p>
             <h3 className="dx-h3">A rules file</h3>
             <Code>{`{
   "live": false,

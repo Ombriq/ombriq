@@ -70,6 +70,41 @@ if (process.argv[2] === "maker") {
   }
 }
 
+if (process.argv[2] === "desk") {
+  // ombriq-mcp desk <command>: a maker's own desk contract, which backs firm quotes ("Fill now")
+  const USAGE = `usage: ombriq-mcp desk <command> [--chain hyperevm]
+  create [--owner 0x...]              create your desk; this wallet signs its quotes, the owner funds and withdraws
+  status <desk> [token...]            who owns it, and what quotes can take out today
+  limit <desk> <token> <amount>       the most of a token quotes can take out per UTC day (0 = none, the default)
+  fund <desk> <token> <amount>        send a token (or HYPE) to it from this wallet
+  withdraw <desk> <token> <amount> [to]   take it back (owner only)
+  signer <desk> <address>             change who signs its quotes; 0x0000000000000000000000000000000000000000 closes it (owner only)`;
+  const rest = process.argv.slice(3);
+  const flag = (name: string) => {
+    const i = rest.indexOf(`--${name}`);
+    return i < 0 ? undefined : rest.splice(i, 2)[1];
+  };
+  const chain = flag("chain") as "elysium" | "hyperevm" | undefined;
+  const owner = flag("owner");
+  const [cmd, desk, a, b, c] = rest;
+  const print = (v: unknown) => console.log(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x), 2));
+  try {
+    if (cmd === "create") print(await agent.createDesk({ chain, owner }));
+    else if (cmd === "status" && desk) print(await agent.deskView(desk, rest.slice(2), chain));
+    else if ((cmd === "limit" || cmd === "fund") && desk && a && b) print(await agent.manageDesk({ do: cmd, desk, chain, token: a, amount: b }));
+    else if (cmd === "withdraw" && desk && a && b) print(await agent.manageDesk({ do: "withdraw", desk, chain, token: a, amount: b, to: c }));
+    else if (cmd === "signer" && desk && a) print(await agent.manageDesk({ do: "signer", desk, chain, signer: a }));
+    else {
+      console.error(USAGE);
+      process.exit(1);
+    }
+    process.exit(0);
+  } catch (e) {
+    console.error(oneLine((e as Error).message));
+    process.exit(1);
+  }
+}
+
 if (process.argv[2] === "autopilot") {
   // ombriq-mcp autopilot rules.json : trade by rules until stopped (Ctrl+C). Dry run unless "live": true.
   const file = process.argv[3];

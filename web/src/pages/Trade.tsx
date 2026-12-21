@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fillKeyAddress } from "../../../backend/src/firm.ts";
 import { PageHead } from "../ui/PageHead.tsx";
 import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
@@ -199,15 +200,16 @@ export function Trade() {
     if (!token) throw new Error(tokErr ?? "Still reading the token. Try again in a second.");
     const keys = newBoxKeys();
     const encPubKey = btoa(String.fromCharCode(...keys.publicKey));
+    const fillKey = fillKeyAddress(keys.secretKey);
     let body: Parameters<typeof api.createRfq>[0];
     if (side === "buy") {
       if (!Number.isFinite(sizeNum) || sizeNum < 5) throw new Error("Minimum $5.");
-      body = { side, token: token.address, payToken: pay, sizeUsd: sizeNum, replySeconds: win, encPubKey };
+      body = { side, token: token.address, payToken: pay, sizeUsd: sizeNum, replySeconds: win, encPubKey, fillKey };
     } else {
       const base = parseUnits(size.replace(/[,\s]/g, "") || "0", token.decimals);
       if (base <= 0n) throw new Error("Enter how many tokens you are selling.");
       if (tokenBal !== null && base > tokenBal) throw new Error(`You hold ${num(Number(formatUnits(tokenBal, token.decimals)))} ${token.symbol}.`);
-      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey };
+      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, fillKey };
     }
     if (note.trim()) body.note = note.trim().slice(0, 140);
     body.allowPartial = partial;

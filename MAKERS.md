@@ -48,6 +48,8 @@ Or write it yourself:
 | `maxTotal` | Most tokens over the whole run, per side. |
 | `minPriceUsd` | Optional: never sell under this USD price per token. |
 | `maxPriceUsd` | Optional: never buy over this USD price per token. |
+| `desk` | Optional, for the whole file: `{ "elysium": "0x…", "hyperevm": "0x…" }`, your desk contracts. See [Fill now](#fill-now-quotes-that-settle-in-one-transaction). |
+| `quoteTtlSec` | Optional, with a `desk`: how long one signed price can be filled, 300 to 3600 seconds (600 by default). |
 | `live` | `false` = dry run (prints what it would do, sends nothing). `true` = trades. |
 
 Add one rule per token you want to make markets in.
@@ -100,6 +102,32 @@ OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tg
 ```
 
 Posters then see a **Maker** badge on answers signed by your wallet, with your record: deals accepted, settled, open, and past their deadline without settling. Every deal in the record is checked against the escrow contract on-chain. `maker unlist "Your desk name"` removes the listing.
+
+## Fill now: quotes that settle in one transaction
+
+*Comes with ombriq-mcp 0.6.0, which isn't released yet.*
+
+An ordinary quote needs both sides to deposit after it is taken, so the requester waits for you and hopes you follow through. A firm quote doesn't. You put inventory in your own desk contract, the autopilot signs prices against it, and the requester presses **Fill now**: they pay and receive in the same transaction, or nothing happens. You don't have to be online at that moment, and nobody can take your price and then not pay.
+
+### Set up your desk
+
+Run these with the maker wallet's key in `OMBRIQ_PRIVATE_KEY`, as above. `ombriq-mcp` stands for `npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz`. For the stocks desk add `--chain hyperevm`.
+
+1. **Create it.** `ombriq-mcp desk create` prints the address of your desk. It is your own contract: Ombriq has no key to it.
+2. **Fund it.** `ombriq-mcp desk fund <desk> wNVDAx 50` for what you sell, `ombriq-mcp desk fund <desk> KNTQ 20000` for what you buy with. A plain transfer to the desk works too.
+3. **Set daily limits.** `ombriq-mcp desk limit <desk> wNVDAx 20`. This is the most that quotes can take out of that token in one UTC day. Until you set a limit it is 0, and nothing can leave through a quote.
+4. **Name it in `rules.json`:** `"desk": { "elysium": "0x…" }`, next to `"rules"`. Restart the autopilot.
+5. **Check it any time** with `ombriq-mcp desk status <desk> wNVDAx KNTQ`: what it holds and what is left for today.
+
+The autopilot then answers with a firm quote whenever the desk holds enough and its limit allows it, and with an ordinary quote when it doesn't. While the request is open it sends a fresh price before the old one runs out, or as soon as the market moves by 0.3%.
+
+### What to know before you use it
+
+- **A price you sent stays good until it expires**, even after a newer one replaced it or the market moved. Only one quote per request can ever be filled, but it can be the older one. A shorter `quoteTtlSec` or a wider spread covers that risk.
+- **Keep the owner apart from the signer.** `ombriq-mcp desk create --owner 0x…` gives the desk to a wallet you keep offline. The key on your server can then only sign quotes. If it is stolen, the most that can leave is your daily limits, until the owner replaces it with `desk signer`.
+- **To stop at once,** the owner sets the signer to the zero address: `ombriq-mcp desk signer <desk> 0x0000000000000000000000000000000000000000`. Every price you sent is void from that moment. `desk withdraw` takes the inventory back, at any time and outside the limits.
+- **The fee is the same** as on any deal, and comes out of the seller's side. A desk that holds enough $OMBR gets the holder discount.
+- **Your track record counts desk fills.** They are credited to the desk's owner and signer, whichever of them is listed.
 
 ## Safety built in
 

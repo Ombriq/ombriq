@@ -35,6 +35,8 @@ export interface RfqRow {
   /** a locked sale: the buyer gets the tokens on this schedule, seconds after the deal is made (null = no lock) */
   lock_cliff?: number | null;
   lock_end?: number | null;
+  /** the address of the request's one-time fill key (firm.ts): a maker's desk fills its firm quote only for that key */
+  fill_key?: string | null;
 }
 
 export interface QuoteRow {
@@ -108,6 +110,8 @@ export function openDb(path: string): DatabaseSync {
   // locked sales (locked.ts); every earlier posting has no lock
   if (!cols.some((c) => c.name === "lock_cliff")) db.exec("ALTER TABLE rfqs ADD COLUMN lock_cliff INTEGER");
   if (!cols.some((c) => c.name === "lock_end")) db.exec("ALTER TABLE rfqs ADD COLUMN lock_end INTEGER");
+  // firm quotes (firm.ts); a request without a fill key only gets ordinary quotes
+  if (!cols.some((c) => c.name === "fill_key")) db.exec("ALTER TABLE rfqs ADD COLUMN fill_key TEXT");
   const qcols = db.prepare("PRAGMA table_info(quotes)").all() as { name: string }[];
   for (const col of ["deal_id", "terms_json", "settle_tx", "escrow", "lock_json"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
   // receipts, settlement reports and stats look deals up by id

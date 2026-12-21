@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fillKeyAddress } from "../../../backend/src/firm.ts";
 import { everyRefresh, useDealPrices, useMarket } from "../lib/market.ts";
 import { amountField, buyUsdFrom } from "../lib/quote-fill.ts";
 import { useConnected, useFill, useHeld } from "../lib/autofill.ts";
@@ -339,15 +340,16 @@ export function Otc({ stocks = false }: { stocks?: boolean }) {
     if (!token) throw new Error("Select the token first.");
     const keys = newBoxKeys();
     const encPubKey = btoa(String.fromCharCode(...keys.publicKey));
+    const fillKey = fillKeyAddress(keys.secretKey);
     let body: Parameters<typeof api.createRfq>[0];
     if (side === "buy") {
       const v = Number(usd.replace(/[,\s$]/g, ""));
       if (!Number.isFinite(v) || v < 5) throw new Error("Minimum $5.");
-      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
+      body = { side, token: token.address, payToken: pay, sizeUsd: v, replySeconds: win, encPubKey, fillKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
     } else {
       const base = parseUnits(amount.replace(/[,\s]/g, "") || "0", token.decimals);
       if (base <= 0n) throw new Error("Enter how many tokens you are selling.");
-      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
+      body = { side, token: token.address, payToken: pay, amount: base.toString(), replySeconds: win, encPubKey, fillKey, allowPartial: partial, chainId, private: (priv && !!roomMin) || undefined };
     }
     const res = await api.createRfq(body);
     const link = `/bid/${res.id}#t=${res.manageToken}&k=${toUrl(keys.secretKey)}`;

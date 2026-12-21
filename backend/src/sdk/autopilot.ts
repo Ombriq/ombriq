@@ -6,6 +6,11 @@
  * deposits its side once its answer is accepted. It never posts, never accepts on anyone's
  * behalf, and never deposits before the deal says so (as seller it waits for the payment first).
  *
+ * With a `desk` (the maker's own MakerDesk contract, funded beforehand) the answers are firm: signed prices the poster
+ * fills in one transaction, with nothing left for this side to do. They last minutes, so while the request is open the
+ * autopilot replaces them with fresh ones. A price already sent stays fillable until it runs out: `quoteTtlSec` is how
+ * long the maker stands behind each one.
+ *
  * Safety first: dry-run unless the rules say `"live": true`; hard caps per deal and in total;
  * optional price floor and ceiling per token; no reference price → no answer; balance checked
  * before every answer. Nothing here can raise a limit by itself.
@@ -13,7 +18,7 @@
  * A rule trades on one of the desk's chains: Elysium by default, or `"chain": "hyperevm"` for the stocks desk on
  * HyperEVM, where a stock is priced from its own spot book on Hyperliquid and deals are paid in HYPE, USDC or KNTQ.
  */
-import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address } from "viem";
+import { formatUnits, getAddress, isAddress, parseUnits, zeroAddress, type Address, type Hex } from "viem";
 import type { OtcAgent } from "./client.ts";
 
 export interface AutopilotRule {
@@ -54,6 +59,10 @@ export interface AutopilotConfig {
   intervalSec?: number;
   /** Most answers waiting for a reply at once. Default 5. */
   maxOpenAnswers?: number;
+  /** Your MakerDesk on each chain, whose signer is this wallet: requests that take them get firm quotes from it. */
+  desk?: { elysium?: string; hyperevm?: string };
+  /** How long each firm price can be filled, in seconds. Default 600, from 300 to 3600. */
+  quoteTtlSec?: number;
 }
 
 export interface MarketQuote {
@@ -80,9 +89,18 @@ type Posting = {
   filledAmount?: string | null;
   /** a locked sale: paid through LockedOtc, which the autopilot can't do */
   lock?: unknown;
+  /** set when the request takes firm quotes (firm.ts) */
+  fillKey?: string | null;
 };
 
-type Answer = { key: string; rfqId: string; amount: bigint; state: "waiting" | "accepted" | "settled" | "dropped" };
+/** What a firm answer needs followed up: the desk's nonce for the request, and what it promises to pay out. */
+type Firm = { desk: Address; chainId?: number; nonce: Hex; deadline: number; price: bigint; out: Address; outAmount: bigint; fromBlock?: bigint };
+type Answer = { key: string; rfqId: string; amount: bigint; state: "waiting" | "accepted" | "settled" | "dropped"; firm?: Firm };
+
+type Priced = { amount: bigint; decimals: number; pay: "HYPE" | "KNTQ" | "USDC" | "PLATFORM"; payAsset: Address; payDecimals: number; totalStr: string };
+
+/** A new price is sent early when it moved by more than this, in tenths of a percent */
+const MOVED = 3n;
 
 export interface TickReport {
   live: boolean;
@@ -117,7 +135,7 @@ const ruleKey = (r: SidedRule) => `${r.chain === "hyperevm" ? "hyperevm:" : ""}$
 
 /** What the autopilot must remember across restarts: answers still in play (it owes a deposit once accepted) and what settled. */
 export interface LedgerData {
-  answers: { offerId: string; key: string; rfqId: string; amount: string; state: Answer["state"] }[];
+  answers: { offerId: string; key: string; rfqId: string; amount: string; state: Answer["state"]; firm?: { desk: Address; chainId?: number; nonce: Hex; deadline: number; price: string; out: Address; outAmount: string; fromBlock?: string } }[];
   done: Record<string, string>;
 }
 export interface Ledger {
@@ -133,7 +151,12 @@ export function validateConfig(c: unknown): string[] {
   if (!Array.isArray(cfg.rules) || cfg.rules.length === 0) out.push("rules must be a non-empty list");
   if (cfg.live !== undefined && typeof cfg.live !== "boolean") out.push("live must be true or false");
   if (cfg.intervalSec !== undefined && !(Number(cfg.intervalSec) >= 10)) out.push("intervalSec must be at least 10");
-  (cfg.rules ?? []).forEach((r, i) => {
+  if (cfg.desk !== undefined) {
+    if (!cfg.desk || typeof cfg.desk !== "object") out.push('desk must name your MakerDesk per chain, e.g. { "elysium": "0x..." }');
+    else for (const [k, v] of Object.entries(cfg.desk)) if ((k !== "elysium" && k !== "hyperevm") || !isAddress(String(v))) out.push(`desk: "${k}" must be elysium or hyperevm with your MakerDesk's address`);
+  }
+  if (cfg.quoteTtlSec !== undefined && !(Number(cfg.quoteTtlSec) >= 300 && Number(cfg.quoteTtlSec) <= 3600)) out.push("quoteTtlSec must be from 300 to 3600 seconds");
+  (Array.isArray(cfg.rules) ? cfg.rules : []).forEach((r, i) => {
     const at = `rule ${i + 1}`;
     for (const k of Object.keys(r ?? {})) if (!RULE_KEYS.has(k)) out.push(`${at}: unknown field "${k}"`);
     if (r?.side !== "sell" && r?.side !== "buy" && r?.side !== "both") out.push(`${at}: side must be "sell", "buy" or "both"`);
@@ -154,6 +177,7 @@ export function validateConfig(c: unknown): string[] {
       else if (r.side === "buy" && r.priceVsMarketPct > 20) out.push(`${at}: buying more than 20% over market looks like a mistake`);
     }
     if (r?.payoutAddress && !isAddress(r.payoutAddress)) out.push(`${at}: payoutAddress must be an address`);
+    if (r?.payoutAddress && cfg.desk?.[r.chain ?? "elysium"]) out.push(`${at}: with a desk the payment stays in the desk (withdraw it as its owner); remove payoutAddress`);
     if (r?.payoutAddress && r.side === "buy") out.push(`${at}: payoutAddress is for sell rules`);
     if (r?.minPriceUsd !== undefined && r.side === "buy") out.push(`${at}: minPriceUsd is for sell rules (use maxPriceUsd)`);
     if (r?.maxPriceUsd !== undefined && r.side === "sell") out.push(`${at}: maxPriceUsd is for buy rules (use minPriceUsd)`);
@@ -196,7 +220,11 @@ export class Autopilot {
     this.deps = deps;
     const saved = deps.ledger?.load();
     if (saved) {
-      for (const a of saved.answers ?? []) this.answers.set(a.offerId, { key: a.key, rfqId: a.rfqId, amount: BigInt(a.amount), state: a.state });
+      for (const a of saved.answers ?? []) {
+        const f = a.firm;
+        const firm = f ? { ...f, price: BigInt(f.price), outAmount: BigInt(f.outAmount), fromBlock: f.fromBlock === undefined ? undefined : BigInt(f.fromBlock) } : undefined;
+        this.answers.set(a.offerId, { key: a.key, rfqId: a.rfqId, amount: BigInt(a.amount), state: a.state, ...(firm ? { firm } : {}) });
+      }
       for (const [k, v] of Object.entries(saved.done ?? {})) this.done.set(k, BigInt(v));
     }
   }
@@ -205,7 +233,11 @@ export class Autopilot {
   private persist() {
     if (!this.deps.ledger) return;
     const answers: LedgerData["answers"] = [];
-    for (const [offerId, a] of this.answers) if (a.state === "waiting" || a.state === "accepted") answers.push({ offerId, key: a.key, rfqId: a.rfqId, amount: a.amount.toString(), state: a.state });
+    for (const [offerId, a] of this.answers) if (a.state === "waiting" || a.state === "accepted") {
+      const f = a.firm;
+      const firm = f ? { ...f, price: f.price.toString(), outAmount: f.outAmount.toString(), fromBlock: f.fromBlock?.toString() } : undefined;
+      answers.push({ offerId, key: a.key, rfqId: a.rfqId, amount: a.amount.toString(), state: a.state, ...(firm ? { firm } : {}) });
+    }
     const done: Record<string, string> = {};
     for (const [k, v] of this.done) done[k] = v.toString();
     this.deps.ledger.save({ answers, done });
@@ -235,6 +267,143 @@ export class Autopilot {
     return { done: this.done.get(key) ?? 0n, pending };
   }
 
+  /** The desk a rule's firm quotes come from, if its chain has one. */
+  private deskFor(r: SidedRule): Address | null {
+    const d = this.cfg.desk?.[r.chain ?? "elysium"];
+    return d ? getAddress(d) : null;
+  }
+
+  private get ttl() {
+    return this.cfg.quoteTtlSec ?? 600;
+  }
+
+  /**
+   * Can the desk stand behind paying out `need` of `asset` now, on top of the firm quotes already out? null when it
+   * can, else why not. `except` is the answer being refreshed, whose own amount is free again.
+   */
+  private async deskCovers(desk: Address, chainId: number | undefined, asset: Address, need: bigint, except?: string): Promise<string | null> {
+    const s = await this.agent.deskState(desk, [asset], chainId);
+    if (this.agent.address && s.signer !== this.agent.address) return `this wallet isn't the desk's signer (that is ${s.signer})`;
+    let out = 0n;
+    for (const [id, a] of this.answers) if (id !== except && a.firm && a.state === "waiting" && a.firm.desk === desk && a.firm.out === asset) out += a.firm.outAmount;
+    const { balance, leftToday, perDay } = s.assets[0];
+    if (perDay === 0n) return "the desk has no daily limit set for what it would pay out (desk limit)";
+    if (out + need > leftToday) return "it is over what the desk may pay out today";
+    if (out + need > balance) return "the desk doesn't hold enough to cover it";
+    return null;
+  }
+
+  /**
+   * What this rule quotes for a posting now: how much, and the whole price in what the deal is paid in. null when the
+   * rule doesn't take that payment; `skip` says why there is no price.
+   */
+  private async price(r: SidedRule, p: Posting, he: { chainId: number; usdc: Address; kntq: Address } | null, maxPer: bigint, left: bigint): Promise<Priced | { skip: string } | null> {
+    const chainId = he?.chainId;
+    const token = getAddress(r.token);
+    const burnToken = this.deps.burnToken ?? null;
+    const pt = p.payToken === zeroAddress ? zeroAddress : getAddress(p.payToken);
+    const pay: Priced["pay"] | null = he
+      ? pt === zeroAddress
+        ? "HYPE"
+        : pt === getAddress(he.usdc)
+          ? "USDC"
+          : pt === getAddress(he.kntq)
+            ? "KNTQ"
+            : null
+      : pt === zeroAddress
+        ? "HYPE"
+        : this.deps.kntq && pt === getAddress(this.deps.kntq)
+          ? "KNTQ"
+          : burnToken && pt === getAddress(burnToken)
+            ? "PLATFORM"
+            : null;
+    if (!pay || (r.payWith && r.payWith !== "any" && r.payWith !== pay)) return null;
+
+    const q = await this.deps.quote(token, chainId).catch(() => ({ usd: null, hypeUsd: null, kntqUsd: null }));
+    if (!q.usd || q.usd <= 0) return { skip: "no reference price for the token, not answering" };
+    const perToken = q.usd * (1 + r.priceVsMarketPct / 100);
+    if (r.side === "sell" && r.minPriceUsd !== undefined && perToken < r.minPriceUsd) return { skip: `${perToken.toPrecision(4)} USD is under the floor ${r.minPriceUsd}` };
+    if (r.side === "buy" && r.maxPriceUsd !== undefined && perToken > r.maxPriceUsd) return { skip: `${perToken.toPrecision(4)} USD is over the ceiling ${r.maxPriceUsd}` };
+
+    // size: a fixed block must be taken whole unless it allows partial fills
+    const decimals = await this.deps.decimals(token, chainId);
+    let amount: bigint;
+    if (p.amount) {
+      const full = BigInt(p.amount) - BigInt(p.filledAmount ?? "0");
+      amount = p.partial ? [maxPer, left].reduce((a, b) => (a < b ? a : b), full) : full;
+      if (!p.partial && (full > maxPer || full > left)) return { skip: `block of ${formatUnits(full, decimals)} is over this rule's limit` };
+    } else {
+      const bySize = p.sizeUsd ? parseUnits((p.sizeUsd / perToken).toFixed(Math.min(decimals, 8)), decimals) : maxPer;
+      amount = [maxPer, left].reduce((a, b) => (a < b ? a : b), bySize);
+    }
+    if (amount <= 0n) return null;
+
+    const totalUsd = Number(formatUnits(amount, decimals)) * perToken;
+    // the price in what the deal is paid in: HYPE and KNTQ from the server's quote prices, the platform token at its
+    // market price; USDC counts as a dollar
+    let payUsd: number | null = pay === "KNTQ" ? q.kntqUsd : pay === "HYPE" ? q.hypeUsd : pay === "USDC" ? 1 : null;
+    if (pay === "PLATFORM") payUsd = (await this.deps.quote(burnToken!).catch(() => ({ usd: null }))).usd;
+    const total = payUsd && payUsd > 0 ? totalUsd / payUsd : null;
+    if (!total || !Number.isFinite(total) || total <= 0) return { skip: `no ${pay} price to quote in ${pay}` };
+    const payAsset = pay === "HYPE" ? zeroAddress : pay === "PLATFORM" ? getAddress(burnToken!) : pay === "USDC" ? getAddress(he!.usdc) : getAddress(he ? he.kntq : this.deps.kntq!);
+    return { amount, decimals, pay, payAsset, payDecimals: pay === "USDC" ? 6 : 18, totalStr: total.toFixed(pay === "HYPE" ? 12 : 6) };
+  }
+
+  /**
+   * A firm answer: was it filled? If not, and the request is still open, keep its price fresh: a new one when half its
+   * time has passed or the price moved. The desk takes only one of them, whichever the poster fills.
+   */
+  private async followFirm(offerId: string, a: Answer, f: Firm, report: TickReport) {
+    const s = await this.agent.firmStatus({ desk: f.desk, nonce: f.nonce, chainId: f.chainId, fromBlock: f.fromBlock });
+    if (s.state === "filled") {
+      a.state = "settled";
+      this.done.set(a.key, (this.done.get(a.key) ?? 0n) + s.amount);
+      await this.agent.reportFill({ rfqId: a.rfqId, offerId, txHash: s.txHash });
+      report.actions.push(`firm quote on ${a.rfqId} filled in ${s.txHash}`);
+      return;
+    }
+    if (s.state === "cancelled") {
+      a.state = "dropped";
+      report.actions.push(`firm quote on ${a.rfqId} was taken back; released`);
+      return;
+    }
+    if (s.state === "unknown") return;
+    f.fromBlock = s.block;
+    const now = this.deps.now?.() ?? Math.floor(Date.now() / 1000);
+    const p = await this.deps.api<Posting>(`/rfqs/${a.rfqId}`);
+    if (p.status !== "open" || p.expiresAt <= now) {
+      // the last price can still be filled until it runs out (and a fill sent just before lands a little later)
+      if (f.deadline + 120 <= now) {
+        a.state = "dropped";
+        report.actions.push(`request ${a.rfqId} closed; its firm quote ran out`);
+      }
+      return;
+    }
+    const r = this.rules.find((x) => ruleKey(x) === a.key);
+    if (!r) return; // its rule is gone: the last price runs out by itself
+    const he = r.chain === "hyperevm" ? (this.deps.hyperEvm ?? null) : null;
+    const { done, pending } = this.committed(a.key);
+    const left = (await this.units(getAddress(r.token), r.maxTotal, he?.chainId)) - done - pending + a.amount;
+    const px = await this.price(r, p, he, await this.units(getAddress(r.token), r.maxPerDeal, he?.chainId), left);
+    if (!px || "skip" in px) {
+      report.skipped.push(`request ${a.rfqId}: its price isn't being refreshed (${px ? px.skip : "nothing left to quote"})`);
+      return;
+    }
+    const price = parseUnits(px.totalStr, px.payDecimals);
+    const diff = price > f.price ? price - f.price : f.price - price;
+    if (px.amount === a.amount && diff * 1000n <= f.price * MOVED && f.deadline - now > this.ttl / 2) return;
+    const [out, outAmount] = r.side === "sell" ? [getAddress(r.token), px.amount] : [px.payAsset, price];
+    const why = await this.deskCovers(f.desk, f.chainId, out, outAmount, offerId);
+    if (why) {
+      report.skipped.push(`request ${a.rfqId}: its price isn't being refreshed (${why})`);
+      return;
+    }
+    const sent = await this.agent.sendFirmOffer({ bidId: a.rfqId, desk: f.desk, amount: px.amount, price, ttlSec: this.ttl, offerId });
+    a.amount = px.amount;
+    Object.assign(f, { deadline: sent.deadline, price, out, outAmount });
+    report.actions.push(`refreshed the firm quote on ${a.rfqId}: ${formatUnits(px.amount, px.decimals)} for ${px.totalStr} ${px.pay}`);
+  }
+
   async tick(): Promise<TickReport> {
     const report: TickReport = { live: this.live, actions: [], skipped: [], totals: [] };
     const me = this.agent.address;
@@ -244,6 +413,10 @@ export class Autopilot {
     for (const [offerId, a] of this.answers) {
       if (a.state === "settled" || a.state === "dropped") continue;
       try {
+        if (a.firm) {
+          await this.followFirm(offerId, a, a.firm, report);
+          continue;
+        }
         const s = await this.agent.dealStatus({ offerId });
         if (!s.deal && "offer" in s && s.offer && s.offer !== "pending") {
           a.state = "dropped";
@@ -313,74 +486,25 @@ export class Autopilot {
           report.skipped.push(`posting ${p.id}: a locked sale (paid through LockedOtc), which the autopilot doesn't take part in`);
           continue;
         }
-        const burnToken = this.deps.burnToken ?? null;
-        const pt = p.payToken === zeroAddress ? zeroAddress : getAddress(p.payToken);
-        const pay: "HYPE" | "KNTQ" | "USDC" | "PLATFORM" | null = he
-          ? pt === zeroAddress
-            ? "HYPE"
-            : pt === getAddress(he.usdc)
-              ? "USDC"
-              : pt === getAddress(he.kntq)
-                ? "KNTQ"
-                : null
-          : pt === zeroAddress
-            ? "HYPE"
-            : this.deps.kntq && pt === getAddress(this.deps.kntq)
-              ? "KNTQ"
-              : burnToken && pt === getAddress(burnToken)
-                ? "PLATFORM"
-                : null;
-        if (!pay || (r.payWith && r.payWith !== "any" && r.payWith !== pay)) continue;
+        const px = await this.price(r, p, he, maxPer, left);
+        if (!px) continue; // paid in something this rule doesn't take
+        if ("skip" in px) {
+          report.skipped.push(`posting ${p.id}: ${px.skip}`);
+          continue;
+        }
+        const { amount, decimals, pay, payAsset, payDecimals, totalStr } = px;
 
-        const q = await this.deps.quote(token, chainId).catch(() => ({ usd: null, hypeUsd: null, kntqUsd: null }));
-        if (!q.usd || q.usd <= 0) {
-          report.skipped.push(`posting ${p.id}: no reference price for the token, not answering`);
-          continue;
+        // with a desk, a firm quote: the poster fills it in one transaction, from what the desk holds
+        const desk = this.deskFor(r);
+        let firm = false;
+        if (desk && p.fillKey) {
+          const why = await this.deskCovers(desk, chainId, r.side === "sell" ? token : payAsset, r.side === "sell" ? amount : parseUnits(totalStr, payDecimals)).catch((e: Error) => e.message);
+          if (why) report.skipped.push(`posting ${p.id}: no firm quote, ${why}`);
+          else firm = true;
         }
-        const perToken = q.usd * (1 + r.priceVsMarketPct / 100);
-        if (r.side === "sell" && r.minPriceUsd !== undefined && perToken < r.minPriceUsd) {
-          report.skipped.push(`posting ${p.id}: ${perToken.toPrecision(4)} USD is under the floor ${r.minPriceUsd}`);
-          continue;
-        }
-        if (r.side === "buy" && r.maxPriceUsd !== undefined && perToken > r.maxPriceUsd) {
-          report.skipped.push(`posting ${p.id}: ${perToken.toPrecision(4)} USD is over the ceiling ${r.maxPriceUsd}`);
-          continue;
-        }
-
-        // size: a fixed block must be taken whole unless it allows partial fills
-        const decimals = await this.deps.decimals(token, chainId);
-        let amount: bigint;
-        if (p.amount) {
-          const full = BigInt(p.amount) - BigInt(p.filledAmount ?? "0");
-          amount = p.partial ? [maxPer, left].reduce((a, b) => (a < b ? a : b), full) : full;
-          if (!p.partial && (full > maxPer || full > left)) {
-            report.skipped.push(`posting ${p.id}: block of ${formatUnits(full, decimals)} is over this rule's limit`);
-            continue;
-          }
-        } else {
-          const bySize = p.sizeUsd ? parseUnits((p.sizeUsd / perToken).toFixed(Math.min(decimals, 8)), decimals) : maxPer;
-          amount = [maxPer, left].reduce((a, b) => (a < b ? a : b), bySize);
-        }
-        if (amount <= 0n) continue;
-
-        const wholeTokens = Number(formatUnits(amount, decimals));
-        const totalUsd = wholeTokens * perToken;
-        // the price in what the deal is paid in: HYPE and KNTQ from the server's quote prices, the platform token at its market price
-        // USDC counts as a dollar; HYPE and KNTQ from the server's quote prices; the platform token at its market price
-        let payUsd: number | null = pay === "KNTQ" ? q.kntqUsd : pay === "HYPE" ? q.hypeUsd : pay === "USDC" ? 1 : null;
-        if (pay === "PLATFORM") payUsd = (await this.deps.quote(burnToken!).catch(() => ({ usd: null }))).usd;
-        const total = payUsd && payUsd > 0 ? totalUsd / payUsd : null;
-        if (!total || !Number.isFinite(total) || total <= 0) {
-          report.skipped.push(`posting ${p.id}: no ${pay} price to quote in ${pay}`);
-          continue;
-        }
-        const payDecimals = pay === "USDC" ? 6 : 18;
-        const totalStr = total.toFixed(pay === "HYPE" ? 12 : 6);
 
         // funds: what we'd hand over must already be in the wallet, on the rule's chain
-        if (me) {
-          const payAsset =
-            pay === "HYPE" ? zeroAddress : pay === "PLATFORM" ? getAddress(burnToken!) : pay === "USDC" ? getAddress(he!.usdc) : getAddress(he ? he.kntq : this.deps.kntq!);
+        if (me && !firm) {
           const asset = r.side === "sell" ? token : payAsset;
           const need = r.side === "sell" ? amount : parseUnits(totalStr, payDecimals);
           const have = await this.deps.balanceOf(asset, me, chainId).catch(() => 0n);
@@ -390,11 +514,30 @@ export class Autopilot {
           }
         }
 
-        const what = `${r.side === "sell" ? "offer" : "bid"} ${formatUnits(amount, decimals)} for ${totalStr} ${pay} (${r.priceVsMarketPct >= 0 ? "+" : ""}${r.priceVsMarketPct}% vs market) on posting ${p.id}${he ? " (HyperEVM)" : ""}`;
+        const what = `${firm ? "firm " : ""}${r.side === "sell" ? "offer" : "bid"} ${formatUnits(amount, decimals)} for ${totalStr} ${pay} (${r.priceVsMarketPct >= 0 ? "+" : ""}${r.priceVsMarketPct}% vs market) on posting ${p.id}${he ? " (HyperEVM)" : ""}`;
         if (!this.live) {
           report.actions.push(`[dry run] would ${what}`);
           left -= amount;
           room--;
+          continue;
+        }
+        if (firm) {
+          const price = parseUnits(totalStr, payDecimals);
+          // a request this desk already filled (its ledger was lost, say) isn't quoted again: only one fill can happen
+          const before = await this.agent.firmStatus({ desk: desk!, nonce: await this.agent.firmNonceFor(desk!, p.id, chainId), chainId });
+          if (before.state !== "open") {
+            answered.add(p.id);
+            report.skipped.push(`posting ${p.id}: this desk already had its fill on it`);
+            continue;
+          }
+          const sent = await this.agent.sendFirmOffer({ bidId: p.id, desk: desk!, amount, price, ttlSec: this.ttl });
+          const [out, outAmount] = r.side === "sell" ? [token, amount] : [payAsset, price];
+          this.answers.set(sent.offerId, { key, rfqId: p.id, amount, state: "waiting", firm: { desk: desk!, chainId, nonce: sent.nonce, deadline: sent.deadline, price, out, outAmount, fromBlock: before.block } });
+          this.persist();
+          answered.add(p.id);
+          left -= amount;
+          room--;
+          report.actions.push(`sent ${what}`);
           continue;
         }
         const res = await this.agent.sendOffer({

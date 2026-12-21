@@ -67,6 +67,8 @@ export interface Rfq {
   note: string | null;
   /** Poster's key: encrypt answers to this. */
   encPubKey: string;
+  /** Its one-time fill key: makers can answer with a quote the poster fills in one transaction. */
+  fillKey?: Address | null;
   createdAt?: number;
   expiresAt: number;
   status: "open" | "accepted" | "cancelled";
@@ -356,7 +358,9 @@ export interface DealReceipt {
   dealId: Hex;
   block: string;
   timestamp: number;
-  settledBy: "depositPayment" | "depositTokens" | "depositTokensFor";
+  settledBy: "depositPayment" | "depositTokens" | "depositTokensFor" | "fill";
+  /** a firm quote filled in one transaction: the maker's desk stood on both sides of the escrow deal */
+  fill?: { desk: Address; taker: Address; to: Address; deskSells: boolean };
   terms: Record<string, string>;
   protocolFee: string;
   referrerFee: string;
@@ -461,6 +465,8 @@ export const api = {
     sizeUsd?: number;
     replySeconds: number;
     encPubKey: string;
+    /** the address of the request's one-time fill key, so makers can send quotes you fill in one transaction */
+    fillKey?: Address;
     note?: string;
     allowPartial?: boolean;
     /** omitted: Elysium. 999: the HyperEVM stocks desk */
@@ -503,6 +509,9 @@ export const api = {
     req<{ address: Address; name: string; listed: boolean }>("POST", "/makers", body),
   activity: (after: number | null) => req<{ cursor: number; events: ActivityEvent[] }>("GET", after === null ? "/activity" : route`/activity?after=${after}`),
   referrals: (address: string) => req<ReferralSummary>("GET", route`/referrals/${address}`),
+  /** a firm quote was filled: the server reads the deal from this transaction */
+  reportFilled: (rfqId: string, t: string, quoteId: string, txHash: string) =>
+    req<{ ok: true; dealId: Hex; txHash: Hex }>("POST", route`/rfqs/${rfqId}/filled`, { quoteId, txHash }, t),
   reportSettled: (rfqId: string, txHash: string) => req<{ ok: true; txHash: Hex }>("POST", route`/rfqs/${rfqId}/settled`, { txHash }),
   relayDeposit: (body: unknown) => req<{ txHash: Hex; dealId: Hex }>("POST", "/relay/deposit", body),
 };

@@ -18,6 +18,8 @@ RUN cd web && npm run build \
  # the MCP server and the elizaOS plugin as npm tarballs, served at /downloads (npx -y <site>/downloads/...)
  && mkdir -p ../web/dist/downloads \
  && cd ../packages/ombriq-mcp && npm pack --ignore-scripts --pack-destination ../../web/dist/downloads \
+ # the 0.5.0 address is in people's MCP settings and scripts: it keeps working, with the current package
+ && cp ../../web/dist/downloads/ombriq-mcp-$(node -p "require('./package.json').version").tgz ../../web/dist/downloads/ombriq-mcp-0.5.0.tgz \
  && cd ../plugin-ombriq && ln -s ../../backend/node_modules node_modules && node build.mjs \
  && npm pack --ignore-scripts --pack-destination ../../web/dist/downloads \
  && cd ../../backend && npm prune --omit=dev

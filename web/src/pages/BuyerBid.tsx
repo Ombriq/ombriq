@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "wagmi";
 import { formatUnits, getAddress, isAddress, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -8,7 +8,10 @@ import { ghostPayable, NO_GHOST_PAY, relayerMinFee } from "../lib/pay.ts";
 import { answerMessage, fromUrl, hashParams, keysFromSecret, sideOf, unseal, type BuyerBid as BuyerBidMsg, type Offer } from "../lib/sealed.ts";
 import { referral, saved } from "../lib/store.ts";
 import { Copy, Err, fmtAmount, fmtLeft, Pill, short, useAction, useNow, usePoll } from "../lib/ui.tsx";
+import { firmMismatch, parseFirm, type SignedFirm } from "../../../backend/src/firm.ts";
+import { checkFirm, fillNow, finishFill, MIN_FILL_SECONDS, pendingFill, secondsLeft, type FillStep, type FirmCheck } from "../lib/fill.ts";
 import { DealPanel } from "./DealPanel.tsx";
+import { FilledPanel } from "./FilledPanel.tsx";
 import { useMarket, usePayUsd, vsLabel, vsMarket } from "../lib/market.ts";
 import { toast } from "../lib/toast.tsx";
 import { boxFor, describeLock, lockFromPlan, lockSalt, type DealLock } from "../lib/locked.ts";
@@ -19,7 +22,15 @@ const FUND_WINDOWS = [
   { label: "24 hours", s: 86400 },
 ];
 
-type Answer = { q: SealedQuote; price: bigint; amount: string; from: string; ghost: boolean; message?: string; raw: Offer | BuyerBidMsg };
+type Answer = { q: SealedQuote; price: bigint; amount: string; from: string; ghost: boolean; message?: string; raw: Offer | BuyerBidMsg; /** a firm quote: filled in one transaction instead of accepted */ firm?: SignedFirm };
+
+const STEPS: Record<FillStep, string> = {
+  check: "Checking the price…",
+  sign: "Sign in your wallet…",
+  approve: "Approve in your wallet…",
+  send: "Confirm in your wallet…",
+  landing: "Settling…",
+};
 
 /**
  * /bid/:id#t=<manageToken>&k=<boxSecret>[&g=<ghostKey>] — private page for something you posted.
@@ -88,7 +99,14 @@ export function BuyerBid({ id }: { id: string }) {
       const o = unseal<Offer & BuyerBidMsg>(q, secret);
       // Hostile input: skip anything malformed instead of breaking the list.
       const uint = (v: unknown) => typeof v === "string" && /^\d{1,78}$/.test(v);
-      if (!o || typeof o !== "object" || !uint(o.price) || !uint(o.amount) || BigInt(o.amount) === 0n) continue;
+      if (!o || typeof o !== "object") continue;
+      if ((o as { firm?: unknown }).firm !== undefined) {
+        const firm = parseFirm((o as { firm?: unknown }).firm);
+        if (!firm || q.status !== "pending" || firmMismatch(firm, { ...rfq, side })) continue;
+        out.push({ q, price: firm.quote.price, amount: firm.quote.amount.toString(), from: firm.desk, ghost: false, message: typeof o.message === "string" ? o.message : undefined, raw: o, firm });
+        continue;
+      }
+      if (!uint(o.price) || !uint(o.amount) || BigInt(o.amount) === 0n) continue;
       // Fixed-size postings only take answers for exactly that size; USD-sized bids take any size.
       if (rfq.partial && q.status !== "pending") continue; // already taken (or turned down)
       if (rfq.amount && !rfq.partial && o.amount !== rfq.amount) continue;
@@ -119,7 +137,7 @@ export function BuyerBid({ id }: { id: string }) {
     if (!rfq) return;
     let alive = true;
     for (const a of answers) {
-      if (checks[a.q.id]) continue;
+      if (a.firm || checks[a.q.id]) continue;
       const who = getAddress(a.from);
       Promise.all([
         verifyAnswerSig(who, answerMessage(id, side, who, a.amount, a.price.toString()), (a.raw as { sig?: unknown }).sig, rfq.chainId),
@@ -139,11 +157,80 @@ export function BuyerBid({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers, rfq, side, id]);
 
+  // Firm quotes: is it a real desk, and would it fill this price now? Asked again as prices and inventory change.
+  const [firmChecks, setFirmChecks] = useState<Record<string, FirmCheck>>({});
+  const firmAnswers = useRef<Answer[]>([]);
+  firmAnswers.current = answers.filter((a) => a.firm);
+  const firmKey = firmAnswers.current.map((a) => a.firm!.sig).join();
+  useEffect(() => {
+    if (!rfq?.chainId || !firmKey) return;
+    let alive = true;
+    const look = () => {
+      for (const a of firmAnswers.current)
+        checkFirm(a.firm!, rfq.chainId!).then(
+          (r) => alive && setFirmChecks((c) => ({ ...c, [a.firm!.sig]: r })),
+          () => {}, // the chain couldn't be read: keep what was known, and ask again
+        );
+    };
+    look();
+    const t = setInterval(look, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [firmKey, rfq?.chainId]);
+  const good = (a: Answer) => (a.firm ? (firmChecks[a.firm.sig]?.ok ?? false) : (checks[a.q.id]?.verified ?? false));
+
   // Verified answers first, then best price.
   const ranked = useMemo(
-    () => [...answers].sort((a, b) => Number(checks[b.q.id]?.verified ?? false) - Number(checks[a.q.id]?.verified ?? false)),
-    [answers, checks],
+    () => [...answers].sort((a, b) => Number(good(b)) - Number(good(a))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [answers, checks, firmChecks],
   );
+
+  // "Fill now": one transaction settles a firm quote
+  const [filling, setFilling] = useState<{ quoteId: string; step: FillStep } | null>(null);
+  const afterFill = async (tx: Hex) => {
+    toast({ tone: "ok", title: "Filled", body: "The deal settled in one transaction.", key: `fill:${tx}` });
+    const r2 = await api.getRfq(id, token);
+    if (r2.partial) setFills(await api.deals(id, token));
+    else if (r2.status === "accepted") setDeal(await api.getDeal(id, token));
+    setRfq(r2);
+  };
+  const fill = useAction(async (a: Answer) => {
+    if (!rfq?.chainId || !secret || !a.firm) return;
+    if (payout && !isAddress(payout)) throw new Error(`That isn't an address to send the ${side === "buy" ? "tokens" : "payment"} to.`);
+    try {
+      const tx = await fillNow({
+        rfqId: id,
+        quoteId: a.q.id,
+        manageToken: token,
+        boxSecret: secret,
+        firm: a.firm,
+        chainId: rfq.chainId,
+        to: payout ? getAddress(payout) : undefined,
+        onStep: (step) => setFilling({ quoteId: a.q.id, step }),
+      });
+      await afterFill(tx);
+    } finally {
+      setFilling(null);
+    }
+  });
+  // a fill sent earlier from this browser (the page was closed while it was landing)
+  const resume = useAction(async () => {
+    const p = pendingFill(id);
+    if (!p) return;
+    setFilling({ quoteId: p.quoteId, step: "landing" });
+    try {
+      await afterFill(await finishFill(p, token));
+    } finally {
+      setFilling(null);
+    }
+  });
+  useEffect(() => {
+    if (token && pendingFill(id)) void resume.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   // the wallet that deposits after accepting: the buyer on a bid, the seller on a listing (unless veil delivery)
   const { address: walletAddr, isConnected: walletOn } = useAccount();
@@ -262,6 +349,31 @@ export function BuyerBid({ id }: { id: string }) {
   const shareOnX = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(`${window.location.origin}/rfq/${id}`)}`;
   const noGhost = desk && !ghostPayable(rfq.payToken, desk) ? NO_GHOST_PAY(desk) : ghostOk === false ? NO_GHOST(tok.symbol) : null;
 
+  const anyFirm = answers.some((a) => a.firm);
+  const anyOrdinary = answers.some((a) => !a.firm);
+  /** the listed maker behind one of these wallets, with its track record */
+  const makerPill = (wallets: string[]) => {
+    const m = wallets.map((w) => makers.get(w.toLowerCase())).find((x) => x);
+    if (!m) return null;
+    const finished = m.stats.settled + m.stats.unsettled;
+    return (
+      <span title={`Listed maker "${m.name}": ${m.stats.accepted} deals accepted, ${m.stats.settled} settled, ${m.stats.unsettled} didn't settle (checked on-chain).`}>
+        <Pill tone="info">
+          Maker · {m.name}
+          {finished > 0 ? ` · ${m.stats.settled}/${finished} settled` : " · new"}
+        </Pill>
+      </span>
+    );
+  };
+  /** what a firm quote's button says, whether it can be pressed, and why not */
+  const fillState = (f: SignedFirm): { label: string; off: boolean; note?: string } => {
+    const c = firmChecks[f.sig];
+    if (!c) return { label: "Checking…", off: true };
+    if (secondsLeft(f, now) < MIN_FILL_SECONDS) return { label: "Updating price…", off: true, note: "This price is running out. The maker sends a fresh one while your request is open." };
+    if (c.problem) return { label: "Fill now", off: true, note: `Can't be filled right now: ${c.problem}.` };
+    return { label: "Fill now", off: false };
+  };
+
   const left = rfq.expiresAt - now;
   const others = side === "buy" ? "sellers" : "buyers";
   const answerNoun = "quotes";
@@ -310,24 +422,40 @@ export function BuyerBid({ id }: { id: string }) {
           {quotes.error && <p className="err">{quotes.error}</p>}
           {answers.length === 0 && <p className="muted empty">No {answerNoun} yet. They'll appear here as they arrive.</p>}
 
+          {anyFirm && (
+            <p className="muted small">
+              Quotes with <b>Fill now</b> settle in one transaction: you pay and receive in the same moment, or nothing happens and you only lose the gas.
+              {anyOrdinary && " With the others you accept first, then both sides deposit."}
+            </p>
+          )}
+          {side === "buy" && anyFirm && (
+            <div className="form">
+              <label>
+                Send the tokens to (optional, for Fill now)
+                <input value={payout} onChange={(e) => setPayout(e.target.value.trim())} placeholder={walletAddr ? `${short(walletAddr)}, your connected wallet` : "your connected wallet"} spellCheck={false} />
+              </label>
+            </div>
+          )}
           {side === "sell" && answers.length > 0 && (
             <div className="form">
-              <div className="seg wide">
-                <button type="button" className={!ghost ? "on" : ""} onClick={() => setGhost(false)}>
-                  Deliver from my wallet
-                </button>
-                <button
-                  type="button"
-                  className={ghost ? "on" : ""}
-                  onClick={() => setGhost(true)}
-                  disabled={!!noGhost}
-                  title={noGhost ?? undefined}
-                >
-                  Veil delivery
-                </button>
-              </div>
-              {noGhost && <p className="muted small">{noGhost}</p>}
-              {ghost && (
+              {anyOrdinary && (
+                <div className="seg wide">
+                  <button type="button" className={!ghost ? "on" : ""} onClick={() => setGhost(false)}>
+                    Deliver from my wallet
+                  </button>
+                  <button
+                    type="button"
+                    className={ghost ? "on" : ""}
+                    onClick={() => setGhost(true)}
+                    disabled={!!noGhost}
+                    title={noGhost ?? undefined}
+                  >
+                    Veil delivery
+                  </button>
+                </div>
+              )}
+              {anyOrdinary && noGhost && <p className="muted small">{noGhost}</p>}
+              {ghost && anyOrdinary && (
                 <p className="muted small">
                   A one-time wallet is made in this browser. After accepting you move the tokens into it and the relayer deposits
                   them for you. The buyer sees only the one-time address; the relayer fee comes out of the proceeds.
@@ -335,21 +463,26 @@ export function BuyerBid({ id }: { id: string }) {
               )}
               <label>
                 Send payment to
-                <input value={payout} onChange={(e) => setPayout(e.target.value)} placeholder="0x… (a fresh address keeps it private)" spellCheck={false} />
+                <input
+                  value={payout}
+                  onChange={(e) => setPayout(e.target.value.trim())}
+                  placeholder={anyOrdinary ? "0x… (a fresh address keeps it private)" : "0x… (optional: your connected wallet otherwise)"}
+                  spellCheck={false}
+                />
               </label>
             </div>
           )}
 
-          {answers.length > 0 && needsWallet && (
+          {answers.length > 0 && (needsWallet || anyFirm) && (
             <div className="accept-who">
               {walletOn ? (
                 <p className="muted small">
-                  Accepting as <span className="mono">{short(walletAddr!)}</span>: this wallet {side === "buy" ? "pays" : "delivers the tokens"} when you deposit. To use
-                  another one, switch accounts in your wallet first.
+                  Trading as <span className="mono">{short(walletAddr!)}</span>: this wallet {side === "buy" ? "pays" : "delivers the tokens"}
+                  {anyFirm ? (anyOrdinary ? " when you fill, or when you deposit after accepting" : " when you fill") : " when you deposit"}. To use another one, switch accounts in your wallet first.
                 </p>
               ) : (
                 <>
-                  <p className="warn-text small">Connect the wallet that will {side === "buy" ? "pay" : "deliver the tokens"} before accepting. The deal is written for that wallet.</p>
+                  <p className="warn-text small">Connect the wallet that will {side === "buy" ? "pay" : "deliver the tokens"} first. The deal is written for that wallet.</p>
                   <button className="btn primary sm" disabled={connect.busy} onClick={() => connect.run()}>
                     Connect wallet
                   </button>
@@ -361,7 +494,7 @@ export function BuyerBid({ id }: { id: string }) {
 
           <div className="offers">
             {ranked.map((a, i) => (
-              <div key={a.q.id} className={i === 0 && checks[a.q.id]?.verified ? "offer best" : "offer"}>
+              <div key={a.q.id} className={i === 0 && good(a) ? "offer best" : "offer"}>
                 <div>
                   <strong>
                     {fmtAmount(a.price, pay.decimals)} {pay.symbol}
@@ -371,7 +504,10 @@ export function BuyerBid({ id }: { id: string }) {
                     {" "}for {fmtAmount(a.amount, tok.decimals, 4)} {tok.symbol} · {(Number(formatUnits(a.price, pay.decimals)) / Number(formatUnits(BigInt(a.amount), tok.decimals))).toPrecision(6)} {pay.symbol}/{tok.symbol}
                   </span>
                   <div className="muted small">
-                    from <span className="mono">{short(a.from)}</span>
+                    {a.firm ? "from the maker's desk " : "from "}
+                    <span className="mono">{short(a.from)}</span>
+                    {a.firm && side === "sell" && firmChecks[a.firm.sig]?.proceeds != null && ` · you receive ${fmtAmount(firmChecks[a.firm.sig].proceeds!, pay.decimals, 6)} ${pay.symbol} after the fee`}
+                    {a.firm && side === "buy" && " · the fee is the maker's: you pay exactly this, plus gas"}
                     {a.ghost && " · veil delivery"}
                     {a.message && ` · "${a.message.slice(0, 200)}"`}
                   </div>
@@ -387,23 +523,19 @@ export function BuyerBid({ id }: { id: string }) {
                         </span>
                       );
                     })()}
-                    {!checks[a.q.id] ? (
+                    {a.firm ? (
+                      <>
+                        {firmChecks[a.firm.sig]?.ok && <Pill tone="ok">ready to settle</Pill>}
+                        {makerPill(firmChecks[a.firm.sig]?.makers ?? [])}
+                        {!fillState(a.firm).off && <Pill tone="info">price holds {fmtLeft(secondsLeft(a.firm, now))}</Pill>}
+                        {fillState(a.firm).note && <span className="warn-text small">{fillState(a.firm).note}</span>}
+                      </>
+                    ) : !checks[a.q.id] ? (
                       <Pill tone="muted">checking…</Pill>
                     ) : (
                       <>
                         <Pill tone={checks[a.q.id].verified ? "ok" : "warn"}>{checks[a.q.id].verified ? "signed by this wallet" : "unverified"}</Pill>
-                        {checks[a.q.id].verified && !a.ghost && makers.get(a.from.toLowerCase()) && (() => {
-                          const m = makers.get(a.from.toLowerCase())!;
-                          const finished = m.stats.settled + m.stats.unsettled;
-                          return (
-                            <span title={`Listed maker "${m.name}": ${m.stats.accepted} deals accepted, ${m.stats.settled} settled, ${m.stats.unsettled} didn't settle (checked on-chain).`}>
-                              <Pill tone="info">
-                                Maker · {m.name}
-                                {finished > 0 ? ` · ${m.stats.settled}/${finished} settled` : " · new"}
-                              </Pill>
-                            </span>
-                          );
-                        })()}
+                        {checks[a.q.id].verified && !a.ghost && makerPill([a.from])}
                         {checks[a.q.id].hasFunds === true && <Pill tone="ok">{side === "buy" ? "holds the tokens" : "has the funds"}</Pill>}
                         {checks[a.q.id].hasFunds === false && <Pill tone="warn">{side === "buy" ? "doesn't hold the tokens" : "not enough funds"}</Pill>}
                         {checks[a.q.id].hasFunds === null && a.ghost && <Pill tone="muted">funded after accept</Pill>}
@@ -411,13 +543,26 @@ export function BuyerBid({ id }: { id: string }) {
                     )}
                   </div>
                 </div>
-                <button className="btn primary sm" disabled={accept.busy || (needsWallet && !walletOn)} title={needsWallet && !walletOn ? "Connect your wallet first" : undefined} onClick={() => accept.run(a)}>
-                  Accept
-                </button>
+                {a.firm ? (
+                  <button
+                    className="btn primary sm"
+                    disabled={fill.busy || resume.busy || accept.busy || !walletOn || fillState(a.firm).off}
+                    title={!walletOn ? "Connect your wallet first" : undefined}
+                    onClick={() => fill.run(a)}
+                  >
+                    {filling?.quoteId === a.q.id ? STEPS[filling.step] : fillState(a.firm).label}
+                  </button>
+                ) : (
+                  <button className="btn primary sm" disabled={accept.busy || fill.busy || (needsWallet && !walletOn)} title={needsWallet && !walletOn ? "Connect your wallet first" : undefined} onClick={() => accept.run(a)}>
+                    Accept
+                  </button>
+                )}
               </div>
             ))}
           </div>
-          {answers.length > 0 && (
+          {filling?.step === "landing" && <p className="muted small">Sent. It usually lands on {chainName(rfq.chainId)} within a minute. You can close this page: it settles completely or not at all.</p>}
+          <Err msg={fill.error ?? resume.error} />
+          {anyOrdinary && (
             <label className="inline">
               Funding window after accepting
               <select value={fundWindow} onChange={(e) => setFundWindow(Number(e.target.value))}>
@@ -458,10 +603,14 @@ export function BuyerBid({ id }: { id: string }) {
       )}
       {rfq.partial &&
         fills?.escrow &&
-        fills.deals.map((d) => (
+        fills.deals.map((d) =>
+          d.terms.buyer === d.terms.seller ? (
+          <FilledPanel key={d.dealId} dealId={d.dealId} terms={termsFromJson(d.terms)} role={role} chainId={rfq.chainId} tx={d.settleTx ?? null} />
+        ) : (
           <DealPanel key={d.dealId} escrow={d.escrow ?? fills.escrow!} dealId={d.dealId} terms={termsFromJson(d.terms)} role={role} ghostKey={role === "seller" ? ghostKey : undefined} rfqId={id} lock={d.lock ?? null} />
         ))}
-      {deal && deal.escrow && (
+      {deal && deal.terms.buyer === deal.terms.seller && <FilledPanel dealId={deal.dealId} terms={termsFromJson(deal.terms)} role={role} chainId={rfq.chainId} tx={null} />}
+      {deal && deal.escrow && deal.terms.buyer !== deal.terms.seller && (
         <DealPanel
           escrow={deal.escrow}
           dealId={deal.dealId}

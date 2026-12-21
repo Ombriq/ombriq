@@ -70,6 +70,8 @@ export interface Deps {
   readReceipt?: (txHash: Hex, chainId?: number) => Promise<DealReceipt>;
   /** a deal's state on an escrow: 0 none, 1 open, 2 settled, 3 refunded, and which sides have deposited */
   readDeal?: (escrow: Address, id: Hex) => Promise<{ status: number; buyerFunded: boolean; sellerFunded: boolean }>;
+  /** the owner and signer of a maker's desk (MakerDesk), on its escrow's chain, for the makers' track record */
+  readDeskKeys?: (desk: Address, escrow: Address) => Promise<Address[]>;
   /** a locked deal's box on LockedOtc, null until the deal is paid in (no box yet) */
   readLock?: (id: Hex) => Promise<{ box: Address; beneficiary: Address; token: Address; amount: bigint; start: number; cliff: number; end: number; claimed: bigint; claimable: bigint; reclaimed: boolean; settled: boolean } | null>;
   /** the box LockedOtc would make for this beneficiary, schedule and nonce (LockedOtc.boxAddress) */

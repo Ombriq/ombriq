@@ -34,6 +34,7 @@ const Rfq = {
     sizeUsd: { type: ["number", "null"] },
     note: { type: ["string", "null"] },
     encPubKey: { type: "string", description: "Poster's base64 NaCl box public key; encrypt answers to this" },
+    fillKey: { type: ["string", "null"], description: "Address of the request's one-time fill key, when it takes firm quotes: a maker's desk (MakerDesk) names it in the quote, and only its signature can fill that quote" },
     createdAt: { type: "integer", description: "Unix seconds" },
     expiresAt: { type: "integer", description: "Unix seconds; offers close after this" },
     status: { enum: ["open", "accepted", "cancelled"] },
@@ -51,7 +52,7 @@ const SealedQuote = {
       type: "string",
       maxLength: 4096,
       description:
-        "nacl.box(JSON answer, nonce, encPubKey, ephemeralSecret). On a buy bid the answer is a seller offer {amount, price, seller, sellerPayout, relayerFee, ghost, message?}; on a sell listing it is a buyer bid {amount, price, buyer, message?}.",
+        "nacl.box(JSON answer, nonce, encPubKey, ephemeralSecret). On a buy bid the answer is a seller offer {amount, price, seller, sellerPayout, relayerFee, ghost, message?}; on a sell listing it is a buyer bid {amount, price, buyer, message?}. A firm quote, backed by a MakerDesk contract and filled in one transaction, adds firm: {desk, takerKey, deskSells, token, amount, payToken, price, deadline, nonce, sig} with the desk signer's EIP-712 signature.",
     },
   },
 } as const;
@@ -103,6 +104,7 @@ export const openapi = {
             sizeUsd: { type: "number" },
             replySeconds: { type: "integer", minimum: 900, maximum: 86400 },
             encPubKey: { type: "string" },
+            fillKey: { ...address, description: "Optional. Address of a one-time key you keep: makers with a desk can then answer with firm quotes, which you fill in one transaction signed with it" },
             note: { type: "string", maxLength: 280 },
             chainId: { type: "integer", description: "The desk's chain to trade on (/health → desks): Elysium (99901, default) for crypto, HyperEVM (999) for tokenized stocks. Deals settle on that chain's escrow" },
             allowPartial: { type: "boolean", description: "Let several quotes fill a fixed amount, each fill its own deal. Not with lock: a locked sale is taken whole" },
@@ -183,6 +185,30 @@ export const openapi = {
         security: bearer,
         parameters: [idParam],
         responses: { 200: ok("Offer status", { type: "object" }), 401: err("Wrong token") },
+      },
+    },
+    "/quotes/{id}/refresh": {
+      post: {
+        summary: "Put a newer encrypted quote in the place of your own pending one, while the request is open (how firm quotes are kept fresh)",
+        security: bearer,
+        parameters: [idParam],
+        requestBody: body({ $ref: "#/components/schemas/SealedQuote" }),
+        responses: { 200: ok("Replaced", { type: "object" }), 401: err("Wrong token"), 404: err("Not found"), 409: err("Request closed, or the quote is no longer pending") },
+      },
+    },
+    "/rfqs/{id}/filled": {
+      post: {
+        summary: "Report the transaction that filled a firm quote. Send the request's manageToken or that quote's quoteToken. Verified on-chain (a real MakerDesk, this request's fill key, the same pair and side) before it's recorded; reporting it twice is harmless",
+        security: bearer,
+        parameters: [idParam],
+        requestBody: body({ type: "object", required: ["quoteId", "txHash"], properties: { quoteId: { type: "string" }, txHash: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" } } }),
+        responses: {
+          200: ok("Recorded", { type: "object", properties: { ok: { type: "boolean" }, dealId: { type: "string" }, txHash: { type: "string" }, quoteId: { type: "string" } } }),
+          400: err("Not a fill of this request"),
+          401: err("Wrong token"),
+          404: err("Not found"),
+          409: err("That quote already has another deal"),
+        },
       },
     },
     "/relay": {

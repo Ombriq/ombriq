@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "ombriq-mcp",
   "display_name": "Ombriq OTC",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Private OTC block trades on Elysium (Hyperliquid): sealed bids and listings, encrypted offers, one-transaction settlement through an adminless contract.",
   "long_description": "Gives an AI agent the Ombriq desk. Post a bid or a sell listing, read the sealed answers (decrypted on this machine, never on the server), accept one, and settle both sides in one transaction through an escrow with no owner, admin key, pause or upgrade. Partial fills and a gasless ghost mode for sellers are supported. Answers are signed by the wallet they name; forged or unsigned ones are refused unless you allow them.",
   "author": {
@@ -62,6 +62,10 @@
     {
       "name": "otc_accept_offer",
       "description": "Fix a deal with one answer"
+    },
+    {
+      "name": "otc_fill",
+      "description": "Fill a firm quote: pay and receive in one transaction"
     },
     {
       "name": "otc_send_offer",

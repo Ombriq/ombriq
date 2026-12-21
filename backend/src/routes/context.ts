@@ -40,6 +40,8 @@ export function publicRfq(r: RfqRow, quoteCount: number, fills: { count: number;
     note: r.note,
     /** The poster's NaCl box key: encrypt answers to this. */
     encPubKey: r.buyer_enc_pubkey,
+    /** the request's one-time fill key: with it a maker can answer with a firm quote (firm.ts); null = ordinary quotes only */
+    fillKey: r.fill_key ?? null,
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     status: r.status,

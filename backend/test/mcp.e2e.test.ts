@@ -135,7 +135,7 @@ describe("MCP agents", { skip: !canRun && "anvil or forge build output missing" 
     const { tools } = await a.client.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ["otc_accept_offer", "otc_autopilot_preview", "otc_create_bid", "otc_create_listing", "otc_deal_status", "otc_deposit", "otc_get_offers", "otc_info", "otc_list_bids", "otc_market", "otc_price", "otc_receipt", "otc_refund", "otc_send_offer", "otc_stats", "otc_stock_balances", "otc_stock_buy", "otc_stock_quote", "otc_stock_sell", "otc_stock_withdraw", "otc_withdrawal"],
+      ["otc_accept_offer", "otc_autopilot_preview", "otc_create_bid", "otc_create_listing", "otc_deal_status", "otc_deposit", "otc_fill", "otc_get_offers", "otc_info", "otc_list_bids", "otc_market", "otc_price", "otc_receipt", "otc_refund", "otc_send_offer", "otc_stats", "otc_stock_balances", "otc_stock_buy", "otc_stock_quote", "otc_stock_sell", "otc_stock_withdraw", "otc_withdrawal"],
     );
     // the preview refuses bad rules before reading anything
     await assert.rejects(a.call("otc_autopilot_preview", { rules: [{ side: "sell", token: stock, maxTotal: "10", maxPerDeal: "20", priceVsMarketPct: 5 }] }), /maxPerDeal can't exceed maxTotal/);

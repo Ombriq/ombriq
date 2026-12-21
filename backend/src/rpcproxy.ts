@@ -16,10 +16,13 @@
  *  - a plain HYPE transfer with no calldata, on at most 100,000 gas;
  *  - locked sales: `pay` on LockedOtc, `approve(LockedOtc, amount)` on any token, and a deal's own LockBox
  *    (claim, reclaim, setBeneficiary, sweep), checked on-chain to be a box LockedOtc made for that deal;
+ *  - firm quotes (firm.ts): `fill` on a maker's desk and its maker's own calls, `approve(desk, amount)` on any token,
+ *    and the creation of a desk. A desk is any contract with exactly the published MakerDesk code on this escrow,
+ *    checked on-chain; the creation is exactly that code's;
  *  - the Safe multisig: `approveHash` and `execTransaction` on the desk's Safe, and `execute` on the fee
  *    vault's timelock (anyone may run a change once its wait is over).
- * Everything Elysium would drop without a word is refused before posting: a wrong chain, a contract creation,
- * a sender with code, a nonce out of turn, a fee cap the base fee could pass, too little HYPE, a call that
+ * Any other contract creation is refused. So is everything Elysium would drop without a word: a wrong chain, a sender
+ * with code, a nonce out of turn, a fee cap the base fee could pass, too little HYPE, a call that
  * reverts. One send per sender at a time; a resent identical transaction answers with the same hash.
  */
 import {
@@ -35,7 +38,9 @@ import {
   type PublicClient,
 } from "viem";
 import type { PostSigned } from "./chain.ts";
+import { MakerDeskAbi } from "./abi/MakerDesk.ts";
 import { ELYSIUM_ADDRESSES } from "./elysium.ts";
+import { checkMakerDesk, isMakerDeskCreation } from "./firm.ts";
 
 const READS = new Set([
   "eth_chainId",
@@ -118,6 +123,28 @@ export async function isLockBox(client: Pick<PublicClient, "readContract">, box:
     return false;
   }
 }
+
+/**
+ * The contract a call makes sense for only if it is a MakerDesk: the one called, or the one a token is approved for.
+ * null when the call has nothing to do with desks. Whether it is a real desk is checked on-chain (checkMakerDesk).
+ */
+export function deskInCall(tx: { to?: Address | null; data?: Hex; value?: bigint; gas?: bigint }): Address | null {
+  if (!tx.to || !tx.data || tx.data === "0x") return null;
+  try {
+    const call = decodeFunctionData({ abi: ERC20, data: tx.data });
+    if (call.functionName !== "approve" || (tx.value ?? 0n) !== 0n || (tx.gas ?? 0n) > MAX_TOKEN_CALL_GAS) return null;
+    return getAddress(call.args[0]);
+  } catch {
+    /* not a token call */
+  }
+  try {
+    const call = decodeFunctionData({ abi: MakerDeskAbi, data: tx.data });
+    return MAKER_DESK_SENDS.has(call.functionName) ? getAddress(tx.to) : null;
+  } catch {
+    return null;
+  }
+}
+const MAKER_DESK_SENDS = new Set<string>(["fill", "fillWithPermit", "cancel", "setSigner", "setLimit", "withdraw"]);
 
 export class RpcError extends Error {
   code: number;
@@ -215,6 +242,15 @@ export function createRpcProxy(d: RpcProxyDeps) {
   const posted = new Map<string, number>();
   /** sender -> in-flight hash (one at a time) */
   const inFlight = new Map<string, { hash: Hex; at: number; nonce: number }>();
+  /** contracts that passed the desk check; code never changes, so one pass is enough */
+  const desks = new Set<Address>();
+  const isDesk = async (a: Address) => {
+    if (desks.has(a)) return true;
+    if (!d.escrow || !(await checkMakerDesk(d.client, a, d.escrow).catch(() => null))?.ok) return false;
+    if (desks.size > 5000) desks.clear();
+    desks.add(a);
+    return true;
+  };
 
   const prune = () => {
     const t = now();
@@ -246,6 +282,15 @@ export function createRpcProxy(d: RpcProxyDeps) {
     // a deal's LockBox: carried once LockedOtc confirms the box is its own (no HYPE goes along)
     const lo = d.contracts?.lockedOtc ?? null;
     if (scope && lo && tx.to && (tx.value ?? 0n) === 0n && isLockBoxCall(tx.data) && (await isLockBox(d.client, getAddress(tx.to), lo))) scope = null;
+    // firm quotes: a real desk on this escrow, or the creation of one
+    if (scope && escrowOk && d.escrow) {
+      if (!tx.to) {
+        if ((tx.value ?? 0n) === 0n && isMakerDeskCreation(tx.data, d.escrow)) scope = null;
+      } else {
+        const desk = deskInCall(tx);
+        if (desk && (await isDesk(desk))) scope = null;
+      }
+    }
     if (scope) throw new RpcError(-32601, scope, { reason: "scope" });
 
     const busy = inFlight.get(from.toLowerCase());
@@ -271,7 +316,7 @@ export function createRpcProxy(d: RpcProxyDeps) {
     if (balance < gas * feeCap + (tx.value ?? 0n)) throw new RpcError(-32000, "not enough HYPE on Elysium for gas and value");
 
     try {
-      await d.client.call({ account: from, to: tx.to!, data: tx.data, value: tx.value, gas });
+      await d.client.call({ account: from, to: tx.to ?? undefined, data: tx.data, value: tx.value, gas });
     } catch (e) {
       const msg = ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? "reverted").split("\n")[0];
       throw new RpcError(3, `the transaction would revert: ${msg}`);

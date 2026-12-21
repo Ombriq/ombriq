@@ -27,7 +27,26 @@ import {
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { makerMessage } from "../makers.ts";
+import { MakerDeskAbi } from "../abi/MakerDesk.ts";
 import { OtcEscrowAbi } from "../abi/OtcEscrow.ts";
+import { MAKER_DESK_BYTECODE } from "../maker-desk-bytecode.ts";
+import {
+  checkMakerDesk,
+  fillKeyAddress,
+  fillKeyOf,
+  firmMismatch,
+  firmNonce,
+  firmProblem,
+  firmToJson,
+  parseFirm,
+  permitArg,
+  permitTypedData,
+  quoteDigest,
+  quoteTypedData,
+  signTake,
+  type FirmQuote,
+  type SignedFirm,
+} from "../firm.ts";
 import { dealId as computeDealId, termsFromJson, termsToJson, type Terms } from "../terms.ts";
 import { checkEscrow, checkReader, type EscrowCheck } from "../escrow-check.ts";
 import { createTrader, fundGhostTx, GHOST_EVM_GAS, type Trader, type TraderOptions } from "../hypercore/trader.ts";
@@ -83,6 +102,8 @@ interface Rfq {
   sizeUsd: number | null;
   note: string | null;
   encPubKey: string;
+  /** the request's one-time fill key: with it a maker's desk can answer with a firm quote (firm.ts) */
+  fillKey?: string | null;
   expiresAt: number;
   status: string;
   quoteCount: number;
@@ -104,6 +125,14 @@ export interface Offer {
   sig?: Hex;
 }
 
+/** A firm quote inside the sealed box: no wallet to accept a deal with, but a maker's desk to fill it on (firm.ts). */
+export interface FirmOffer {
+  amount: string;
+  price: string;
+  message?: string;
+  firm: ReturnType<typeof firmToJson>;
+}
+
 /** What a buyer puts inside the sealed box when answering a sell listing. Base units. */
 export interface BuyerBid {
   amount: string;
@@ -118,7 +147,7 @@ export interface State {
   /** Things this agent posted: buy bids or sell listings (side defaults to "buy" for older state files). */
   bids: Record<string, { manageToken: string; boxSecret: string; createdAt: number; side?: "buy" | "sell"; ghostKey?: Hex }>;
   /** Answers this agent sent: seller offers on bids, or buyer bids on sell listings. */
-  offers: Record<string, { quoteToken: string; rfqId: string; offer: Offer | BuyerBid; side?: "buy" | "sell"; ghostKey?: Hex; createdAt: number }>;
+  offers: Record<string, { quoteToken: string; rfqId: string; offer: Offer | BuyerBid | FirmOffer; side?: "buy" | "sell"; ghostKey?: Hex; createdAt: number }>;
   /** the one-time HyperCore account stock swaps use in veil delivery (kept so its funds are never stranded) */
   hypercoreGhost?: Hex;
 }
@@ -155,6 +184,9 @@ async function verifyAnswer(pc: PublicClient, postingId: string, side: "buy" | "
     return false;
   }
 }
+
+/** Elysium takes transactions through its inbox on HyperEVM: usually well under a minute, sometimes several */
+const TX_TIMEOUT = 600_000;
 
 const isUint = (v: unknown): v is string => typeof v === "string" && /^\d{1,78}$/.test(v);
 
@@ -523,6 +555,7 @@ export class OtcAgent {
       sizeUsd: amount ? undefined : a.sizeUsd,
       replySeconds: Math.round(a.replyMinutes * 60),
       encPubKey: b64(keys.publicKey),
+      fillKey: fillKeyAddress(keys.secretKey),
       note: a.note,
       allowPartial: a.allowPartial || undefined,
       chainId: onPrimary ? undefined : chainId,
@@ -591,6 +624,7 @@ export class OtcAgent {
         // Anyone can post an answer, so treat its contents as hostile: one malformed answer
         // must never break reading the others.
         if (!o || typeof o !== "object" || !isUint(o.price) || !isUint(o.amount) || BigInt(o.amount) === 0n) return null;
+        if ((o as { firm?: unknown }).firm !== undefined) return this.firmRow(q, (o as unknown as FirmOffer).firm, rfq, tok, pay, o.message);
         // A fixed-size posting only accepts answers for exactly that size; a USD-sized bid takes any size.
         if (rfq.amount && !rfq.partial && o.amount !== rfq.amount) return null;
         if (rfq.amount && rfq.partial && BigInt(o.amount) > BigInt(rfq.amount) - BigInt(rfq.filledAmount ?? "0")) return null;
@@ -615,6 +649,7 @@ export class OtcAgent {
         const total = Number(formatUnits(BigInt(o.price), pay.decimals));
         const common = {
           offerId: q.id,
+          firm: false as boolean,
           totalPrice: formatUnits(BigInt(o.price), pay.decimals),
           payWith: pay.symbol,
           amount: formatUnits(BigInt(o.amount), tok.decimals),
@@ -633,6 +668,117 @@ export class OtcAgent {
     return rows
       .filter((x) => x !== null)
       .sort((x, y) => Number(y.verified) - Number(x.verified) || (side === "buy" ? x.unitPrice - y.unitPrice : y.unitPrice - x.unitPrice));
+  }
+
+  /** A firm quote as getOffers lists it: checked against the request, its desk's code and what the desk would do with it now. */
+  private async firmRow(q: { id: string; status: string }, raw: unknown, rfq: Rfq, tok: { decimals: number }, pay: { symbol: string; decimals: number }, message: unknown) {
+    const f = parseFirm(raw);
+    if (!f || firmMismatch(f, { ...rfq, side: sideOf(rfq) })) return null;
+    const { pc } = await this.chain(rfq.chainId);
+    const real = await this.assertDesk(f.desk, rfq.chainId).then(
+      () => true,
+      () => false,
+    );
+    const problem = real ? await firmProblem(pc, f).catch(() => "couldn't read the maker's desk") : "it isn't a real maker's desk";
+    const amount = formatUnits(f.quote.amount, tok.decimals);
+    const totalPrice = formatUnits(f.quote.price, pay.decimals);
+    return {
+      offerId: q.id,
+      /** one transaction settles it: fillOffer, not acceptOffer */
+      firm: true as boolean,
+      totalPrice,
+      payWith: pay.symbol,
+      amount,
+      unitPrice: Number(totalPrice) / Number(amount),
+      verified: real,
+      hasFunds: problem === null,
+      message: typeof message === "string" ? message.slice(0, 200) : null,
+      status: q.status,
+      desk: f.desk,
+      /** why it can't be filled right now, or null */
+      problem,
+      secondsLeft: Number(f.quote.deadline) - Math.floor(Date.now() / 1000),
+      _offer: f,
+    };
+  }
+
+  /**
+   * Fill a firm quote on something this agent posted: one transaction pays (or hands over the tokens), settles the
+   * deal through the escrow and delivers to `to`. If anything is off, nothing happens except the gas.
+   * With a key this agent sends it; without one, pass `taker` and send the returned transactions from that wallet.
+   */
+  async fillOffer(a: { bidId: string; offerId: string; to?: string; taker?: string; referrer?: string }) {
+    const b = this.bid(a.bidId);
+    const rfq = await this.api<Rfq>("GET", `/rfqs/${a.bidId}`);
+    const row = (await this.getOffers(a.bidId)).find((o) => o.offerId === a.offerId);
+    if (!row) throw new Error("Answer not found or unreadable for this posting.");
+    if (!row.firm) throw new Error("This is an ordinary quote: accept it (otc_accept_offer), then both sides deposit.");
+    const f = row._offer as SignedFirm;
+    const left = () => Number(f.quote.deadline) - Math.floor(Date.now() / 1000);
+    const { pc, chain } = await this.chain(rfq.chainId);
+    const escrow = (await this.desk(rfq.chainId)).escrow;
+    if (!escrow) throw new Error("The server has no escrow on this chain yet.");
+    // nothing is approved or signed for a contract that isn't a real desk on Ombriq's real escrow
+    await this.assertEscrow(escrow, rfq.chainId);
+    await this.assertDesk(f.desk, rfq.chainId);
+    const problem = await firmProblem(pc, f);
+    if (problem) throw new Error(`Can't fill it now: ${problem}.`);
+    if (left() < 60) throw new Error("This price is about to expire. The maker sends a fresh one while the request is open; try again in a minute.");
+
+    const taker = a.taker ? getAddress(a.taker) : this.requireAddress("Filling");
+    const to = a.to ? getAddress(a.to) : taker;
+    const referrer = a.referrer ? getAddress(a.referrer) : zeroAddress;
+    const keySig = await signTake(fillKeyOf(unb64(b.boxSecret)), chain.id, f.desk, { quote: quoteDigest(chain.id, f.desk, f.quote), taker, to, referrer });
+    const take = { to, referrer, keySig };
+    const [asset, need] = f.quote.deskSells ? [f.quote.payToken, f.quote.price] : [f.quote.token, f.quote.amount];
+    const have = await this.balanceOf(asset, taker, rfq.chainId);
+    if (have < need) throw new Error("The wallet doesn't hold enough to fill it.");
+
+    const txs: UnsignedTx[] = [];
+    let data = encodeFunctionData({ abi: MakerDeskAbi, functionName: "fill", args: [f.quote, f.sig, take] });
+    if (asset !== zeroAddress && (await pc.readContract({ address: asset, abi: erc20Abi, functionName: "allowance", args: [taker, f.desk] })) < need) {
+      const own = this.address === taker && this.opts.privateKey ? privateKeyToAccount(this.opts.privateKey) : null;
+      const permit = own ? await permitTypedData(pc, { chainId: chain.id, token: asset, owner: taker, spender: f.desk, value: need, deadline: f.quote.deadline }).catch(() => null) : null;
+      if (own && permit) {
+        const sig = await own.signTypedData(permit);
+        data = encodeFunctionData({ abi: MakerDeskAbi, functionName: "fillWithPermit", args: [f.quote, f.sig, take, permitArg(sig, f.quote.deadline)] });
+        // a token whose permit works differently than it says: approve instead
+        const ok = await pc.call({ account: taker, to: f.desk, data }).then(
+          () => true,
+          () => false,
+        );
+        if (!ok) {
+          txs.push(this.approveTx(asset, f.desk, need));
+          data = encodeFunctionData({ abi: MakerDeskAbi, functionName: "fill", args: [f.quote, f.sig, take] });
+        }
+      } else txs.push(this.approveTx(asset, f.desk, need));
+    }
+    const fill: UnsignedTx = { description: "Fill the quote: settles the whole deal, or changes nothing", to: f.desk, data, value: asset === zeroAddress ? need.toString() : "0" };
+    if (!this.address || this.address !== taker) return this.sendOrReturn([...txs, fill], taker, rfq.chainId);
+    if (txs.length) {
+      await this.sendOrReturn(txs, taker, rfq.chainId);
+      if (left() < 30) throw new Error("The price expired while the approval landed. Nothing was paid; read the offers again for the fresh price.");
+    }
+    const sent = await this.sendOrReturn([fill], taker, rfq.chainId);
+    const txHash = sent.transactions[0] as Hex;
+    const reported = await this.reportFill({ rfqId: a.bidId, offerId: a.offerId, txHash });
+    return { filled: true, signed: true, txHash, amount: row.amount, totalPrice: row.totalPrice, payWith: row.payWith, to, reported };
+  }
+
+  /** Tell the server which transaction filled a quote (either side may); it reads the deal from the chain. */
+  async reportFill(a: { rfqId: string; offerId: string; txHash: Hex }): Promise<boolean> {
+    const s = this.loadState();
+    const token = s.offers[a.offerId]?.quoteToken ?? s.bids[a.rfqId]?.manageToken;
+    if (!token) return false;
+    for (let i = 0; i < 3; i++) {
+      try {
+        await this.api("POST", `/rfqs/${a.rfqId}/filled`, { quoteId: a.offerId, txHash: a.txHash }, token);
+        return true;
+      } catch {
+        await new Promise((r) => setTimeout(r, 1500 * i));
+      }
+    }
+    return false;
   }
 
   /**
@@ -659,6 +805,7 @@ export class OtcAgent {
     if (a.ghost && side === "sell") await this.requirePermit(rfq.token, rfq.chainId);
     const answer = (await this.getOffers(a.bidId)).find((o) => o.offerId === a.offerId);
     if (!answer) throw new Error("Answer not found or unreadable for this posting.");
+    if (answer.firm) throw new Error("This is a firm quote: fill it in one transaction (otc_fill) instead of accepting it.");
     if (!answer.verified && !a.allowUnverified) {
       throw new Error(
         "This answer isn't signed by the wallet it names, so it may be fake (someone using another wallet's address to stall you). Pass allowUnverified=true to accept it anyway.",
@@ -816,6 +963,188 @@ export class OtcAgent {
     };
   }
 
+  /**
+   * Answer a request with a firm quote from this agent's desk (MakerDesk), or put a newer price in the place of the
+   * one already sent (`offerId`). Signed by this agent's key, which must be the desk's signer. Base units.
+   * One request has one nonce per desk, so however many prices were sent, only one of them can ever be filled.
+   */
+  async sendFirmOffer(a: { bidId: string; desk: Address; amount: bigint; price: bigint; ttlSec: number; message?: string; offerId?: string }) {
+    if (!this.opts.privateKey) throw new Error("A firm quote needs the desk signer's key: set OMBRIQ_PRIVATE_KEY.");
+    const rfq = await this.api<Rfq>("GET", `/rfqs/${a.bidId}`);
+    if (rfq.lock) throw new Error(LOCKED_SALE);
+    if (!rfq.fillKey) throw new Error("This request was posted without a fill key, so it can't take a firm quote.");
+    const chainId = rfq.chainId ?? (await this.config()).chainId;
+    const quote: FirmQuote = {
+      takerKey: getAddress(rfq.fillKey),
+      deskSells: sideOf(rfq) === "buy",
+      token: getAddress(rfq.token),
+      amount: a.amount,
+      payToken: getAddress(rfq.payToken),
+      price: a.price,
+      deadline: BigInt(Math.floor(Date.now() / 1000) + a.ttlSec),
+      nonce: firmNonce(chainId, getAddress(a.desk), a.bidId),
+    };
+    const desk = getAddress(a.desk);
+    const firm: SignedFirm = { desk, quote, sig: await privateKeyToAccount(this.opts.privateKey).signTypedData(quoteTypedData(chainId, desk, quote)) };
+    const off = firmMismatch(firm, { ...rfq, side: sideOf(rfq) });
+    if (off) throw new Error(`This quote doesn't answer the request: ${off}.`);
+    const payload: FirmOffer = { amount: a.amount.toString(), price: a.price.toString(), message: a.message, firm: firmToJson(firm) };
+    const eph = nacl.box.keyPair();
+    const n = nacl.randomBytes(24);
+    const box = nacl.box(new TextEncoder().encode(JSON.stringify(payload)), n, unb64(rfq.encPubKey), eph.secretKey);
+    const body = { sellerEncPubKey: b64(eph.publicKey), nonce: b64(n), ciphertext: b64(box) };
+    let offerId = a.offerId;
+    let quoteToken: string;
+    if (offerId) {
+      quoteToken = this.offer(offerId).quoteToken;
+      await this.api("POST", `/quotes/${offerId}/refresh`, body, quoteToken);
+    } else {
+      const res = await this.api<{ quoteId: string; quoteToken: string }>("POST", `/rfqs/${a.bidId}/quotes`, body);
+      offerId = res.quoteId;
+      quoteToken = res.quoteToken;
+    }
+    const s = this.loadState();
+    s.offers[offerId] = { quoteToken, rfqId: a.bidId, offer: payload, side: sideOf(rfq), createdAt: Date.now() };
+    this.saveState(s);
+    return { offerId, chainId, nonce: quote.nonce, deadline: Number(quote.deadline) };
+  }
+
+  /** The one nonce a desk uses for a request, on every price it sends for it. */
+  async firmNonceFor(desk: Address, bidId: string, chainId?: number): Promise<Hex> {
+    return firmNonce(chainId ?? (await this.config()).chainId, getAddress(desk), bidId);
+  }
+
+  private deskChecks = new Map<string, Promise<void>>();
+  /** Refuse a contract that isn't a MakerDesk with exactly the published code on this desk's escrow. Read like assertEscrow. */
+  async assertDesk(desk: Address, chainId?: number): Promise<void> {
+    const k = `${chainId ?? "primary"}:${desk.toLowerCase()}`;
+    let p = this.deskChecks.get(k);
+    if (!p) {
+      p = (async () => {
+        const [{ pc }, view] = await Promise.all([this.chain(chainId), this.desk(chainId)]);
+        if (!view.escrow) throw new Error("The server has no escrow on this chain yet.");
+        const r = await checkMakerDesk(checkReader(view.chainId, pc), desk, view.escrow);
+        if (!r.ok) throw new Error(`${r.address} is not a maker's desk to trade with: ${r.problem}.`);
+      })();
+      this.deskChecks.set(k, p);
+      p.catch(() => this.deskChecks.delete(k));
+    }
+    return p;
+  }
+
+  /** What a maker's desk is set to, and what quotes can take out of it for each asset right now (base units). */
+  async deskState(desk: Address, assets: Address[] = [], chainId?: number) {
+    await this.assertDesk(desk, chainId);
+    const { pc } = await this.chain(chainId);
+    const read = (functionName: "owner" | "signer") => pc.readContract({ address: desk, abi: MakerDeskAbi, functionName }) as Promise<Address>;
+    const [owner, signer, rows] = await Promise.all([
+      read("owner"),
+      read("signer"),
+      Promise.all(
+        assets.map(async (asset) => {
+          const [balance, leftToday, [perDay]] = await Promise.all([
+            this.balanceOf(asset, desk, chainId),
+            pc.readContract({ address: desk, abi: MakerDeskAbi, functionName: "leftToday", args: [asset] }),
+            pc.readContract({ address: desk, abi: MakerDeskAbi, functionName: "limits", args: [asset] }),
+          ]);
+          return { asset, balance, leftToday, perDay };
+        }),
+      ),
+    ]);
+    return { owner, signer, assets: rows };
+  }
+
+  /**
+   * What became of a firm quote: still open, filled (with its transaction), or taken back. `fromBlock` is a block
+   * before which it was known to be open; pass the returned `block` next time so only new blocks are searched.
+   */
+  async firmStatus(a: { desk: Address; nonce: Hex; chainId?: number; fromBlock?: bigint }) {
+    const { pc, chain } = await this.chain(a.chainId);
+    const block = await pc.getBlockNumber({ cacheTime: 0 });
+    const used = await pc.readContract({ address: a.desk, abi: MakerDeskAbi, functionName: "used", args: [a.nonce] });
+    if (!used) return { state: "open" as const, block };
+    // HyperEVM's public node answers at most 1,000 blocks a call
+    const step = chain.id === 999 ? 1000n : 10_000n;
+    for (let from = a.fromBlock ?? (block > step ? block - step : 0n); from <= block + 5n; from += step) {
+      const range = { address: a.desk, abi: MakerDeskAbi, args: { nonce: a.nonce }, fromBlock: from, toBlock: from + step - 1n < block ? from + step - 1n : ("latest" as const) };
+      const [filled, cancelled] = await Promise.all([pc.getContractEvents({ ...range, eventName: "Filled" }), pc.getContractEvents({ ...range, eventName: "Cancelled" })]);
+      if (filled[0]) return { state: "filled" as const, block, txHash: filled[0].transactionHash, dealId: filled[0].args.dealId!, amount: filled[0].args.amount! };
+      if (cancelled[0]) return { state: "cancelled" as const, block };
+    }
+    // used, but the node hasn't served the event yet: ask again
+    return { state: "unknown" as const, block };
+  }
+
+  // ─────────────────────────── a maker's own desk ───────────────────────────
+
+  /**
+   * Create a MakerDesk on a chain's escrow. This agent's key becomes its signer (it can only sign quotes); `owner`
+   * funds it, sets limits and is the only one who can withdraw. Default: this agent's wallet; a separate cold wallet
+   * is safer. The owner can never be changed.
+   */
+  async createDesk(a: { chain?: DeskKey; owner?: string } = {}) {
+    const chainId = await this.deskId(a.chain);
+    const w = await this.wallet(chainId);
+    if (!w) throw new Error("Creating a desk needs a wallet: set OMBRIQ_PRIVATE_KEY.");
+    const { pc } = await this.chain(chainId);
+    const escrow = await this.escrow(chainId);
+    await this.assertEscrow(escrow, chainId);
+    const owner = a.owner ? getAddress(a.owner) : w.account.address;
+    const hash = await w.deployContract({ abi: MakerDeskAbi, bytecode: MAKER_DESK_BYTECODE, args: [escrow, owner, w.account.address] });
+    const rc = await pc.waitForTransactionReceipt({ hash, timeout: TX_TIMEOUT });
+    if (rc.status !== "success" || !rc.contractAddress) throw new Error(`Creating the desk failed (${hash}).`);
+    const desk = getAddress(rc.contractAddress);
+    await this.assertDesk(desk, chainId);
+    return { desk, chainId, owner, signer: w.account.address, txHash: hash };
+  }
+
+  /** The owner's side of a desk: move a token (or HYPE) in or out, cap what quotes can take out per UTC day, change or remove the signer. */
+  async manageDesk(a: { desk: string; chain?: DeskKey } & ({ do: "limit" | "fund"; token: string; amount: string } | { do: "withdraw"; token: string; amount: string; to?: string } | { do: "signer"; signer: string })) {
+    const chainId = await this.deskId(a.chain);
+    const desk = getAddress(a.desk);
+    const me = this.requireAddress("Managing a desk");
+    const { owner } = await this.deskState(desk, [], chainId);
+    if (a.do !== "fund" && owner !== me) throw new Error(`Only the desk's owner (${owner}) can do this; this key is ${me}.`);
+    let tx: UnsignedTx;
+    if (a.do === "signer") {
+      tx = { description: "Set the desk's signer", to: desk, data: encodeFunctionData({ abi: MakerDeskAbi, functionName: "setSigner", args: [getAddress(a.signer)] }), value: "0" };
+    } else {
+      const onPrimary = chainId === (await this.config()).chainId;
+      const asset = a.token.toUpperCase() === "HYPE" ? zeroAddress : await this.deskAsset(a.token, chainId, onPrimary);
+      const t = await this.token(asset, onPrimary ? undefined : chainId);
+      const amount = parseUnits(a.amount, t.decimals);
+      if (a.do === "limit") tx = { description: `Limit ${t.symbol} to ${a.amount} a day`, to: desk, data: encodeFunctionData({ abi: MakerDeskAbi, functionName: "setLimit", args: [asset, amount] }), value: "0" };
+      else if (a.do === "withdraw") tx = { description: `Withdraw ${a.amount} ${t.symbol}`, to: desk, data: encodeFunctionData({ abi: MakerDeskAbi, functionName: "withdraw", args: [asset, amount, a.to ? getAddress(a.to) : me] }), value: "0" };
+      else if (asset === zeroAddress) tx = { description: `Fund the desk with ${a.amount} HYPE`, to: desk, data: "0x", value: amount.toString() };
+      else tx = { description: `Fund the desk with ${a.amount} ${t.symbol}`, to: asset, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [desk, amount] }), value: "0" };
+    }
+    return { ...(await this.sendOrReturn([tx], me, chainId)), did: tx.description };
+  }
+
+  /** deskState in words: symbols and whole tokens. Without tokens, what deals are paid in on that chain. */
+  async deskView(desk: string, tokens: string[] = [], chain?: DeskKey) {
+    const chainId = await this.deskId(chain);
+    const onPrimary = chainId === (await this.config()).chainId;
+    const assets = tokens.length
+      ? await Promise.all(tokens.map((t) => (t.toUpperCase() === "HYPE" ? zeroAddress : this.deskAsset(t, chainId, onPrimary))))
+      : (await this.desk(chainId)).payTokens.map((t) => getAddress(t.address));
+    const s = await this.deskState(getAddress(desk), assets, chainId);
+    const rows = await Promise.all(
+      s.assets.map(async (x) => {
+        const t = await this.token(x.asset, onPrimary ? undefined : chainId);
+        return { token: t.symbol, holds: formatUnits(x.balance, t.decimals), leftToday: formatUnits(x.leftToday, t.decimals), perDay: formatUnits(x.perDay, t.decimals) };
+      }),
+    );
+    return { desk: getAddress(desk), chainId, owner: s.owner, signer: s.signer, closed: s.signer === zeroAddress, assets: rows };
+  }
+
+  /** A token of a chain by symbol (what deals are paid in there, or a listed stock) or address. */
+  private async deskAsset(token: string, chainId: number, onPrimary: boolean): Promise<Address> {
+    const pay = (await this.desk(chainId)).payTokens.find((t) => t.symbol.toUpperCase() === token.trim().replace(/^\$/, "").toUpperCase());
+    if (pay) return getAddress(pay.address);
+    return onPrimary ? this.resolveToken(token) : this.resolveStockOnHyperEvm(token);
+  }
+
   private offer(offerId: string) {
     const o = this.loadState().offers[offerId];
     if (!o) throw new Error(`Offer ${offerId} wasn't sent by this agent (no record in its state store).`);
@@ -846,6 +1175,8 @@ export class OtcAgent {
       );
       if (q.status !== "accepted" || !q.terms || !q.dealId) return { role, pending: q.status };
       const terms = termsFromJson(q.terms);
+      // a filled firm quote: the deal settled in one transaction, on terms this desk signed
+      if ("firm" in rec.offer) return { role, dealId: q.dealId, terms, ghostKey: undefined, escrow: q.escrow, chainId: q.chainId };
       // The other side wrote these terms. Refuse to proceed if they differ from what we sent.
       const sent = rec.offer as Partial<Offer & BuyerBid>;
       const bad =
@@ -999,7 +1330,7 @@ export class OtcAgent {
     const hashes: Hex[] = [];
     for (const tx of txs) {
       const hash = await w.sendTransaction({ to: tx.to, data: tx.data, value: BigInt(tx.value) });
-      const r = await pc.waitForTransactionReceipt({ hash });
+      const r = await pc.waitForTransactionReceipt({ hash, timeout: TX_TIMEOUT });
       if (r.status !== "success") throw new Error(`Transaction reverted: ${tx.description} (${hash})`);
       hashes.push(hash);
     }
@@ -1208,8 +1539,10 @@ export class OtcAgent {
           vsDexUsd = r2(side === "buy" ? size * (1 + imp.buyPct / 100) - totalUsd : totalUsd - size * (1 - imp.sellPct / 100));
       }
       const flags: string[] = [];
-      if (!o.verified) flags.push("signature does not check out: may be forged, do not accept");
-      if (o.hasFunds === false) flags.push(side === "buy" ? "the seller's wallet doesn't hold these tokens now" : "the buyer's wallet can't cover this price now");
+      if (o.firm) {
+        if ("problem" in o && o.problem) flags.push(`can't be filled now: ${o.problem}`);
+      } else if (!o.verified) flags.push("signature does not check out: may be forged, do not accept");
+      if (!o.firm && o.hasFunds === false) flags.push(side === "buy" ? "the seller's wallet doesn't hold these tokens now" : "the buyer's wallet can't cover this price now");
       if (vsMarketPct !== null) {
         const worse = side === "buy" ? vsMarketPct : -vsMarketPct;
         if (worse > 10) flags.push(`${Math.abs(vsMarketPct)}% ${vsMarketPct > 0 ? "over" : "under"} the DEX price`);
@@ -1223,7 +1556,7 @@ export class OtcAgent {
       ? `Best ${side === "buy" ? "price" : "bid"} among answers that are signed by their wallet and funded: ${best.totalPrice} ${pay.symbol}` +
         (best.vsMarketPct !== null ? ` (${best.vsMarketPct >= 0 ? "+" : ""}${best.vsMarketPct}% vs the DEX price` : " (no DEX price") +
         (best.vsDexUsd !== null ? `, ${best.vsDexUsd >= 0 ? "+" : "-"}$${Math.abs(best.vsDexUsd)} vs a DEX market order of the same size)` : ")") +
-        ". Confirm with the user before accepting."
+        (best.firm ? ". It is a firm quote: otc_fill settles it in one transaction. Confirm with the user before filling." : ". Confirm with the user before accepting.")
       : rows.length
         ? "No answer is both verified and funded yet."
         : "No answers yet.";

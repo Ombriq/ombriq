@@ -16,7 +16,7 @@ export const repoFile = (path?: string) => (BRAND.github ? (path ? `${BRAND.gith
 export const mention = () => BRAND.xHandle || BRAND.name;
 
 /** The MCP server package, served by this site (no GitHub needed). */
-export const MCP_VERSION = "0.5.0";
+export const MCP_VERSION = "0.6.0";
 export const mcpPackage = () => `${window.location.origin}/downloads/ombriq-mcp-${MCP_VERSION}.tgz`;
 
 /** The GitHub mark. */

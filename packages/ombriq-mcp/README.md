@@ -42,6 +42,7 @@ The package is built from the open-source repo (github.com/Ombriq/ombriq, `packa
 | `otc_create_listing` | Open a sell request; buyers reply with encrypted quotes (`allowPartial`) |
 | `otc_get_offers` | Decrypt and judge the answers to your bid or listing: `verified`, `hasFunds`, price vs market, savings vs a DEX market order, red flags, and the `best` one with the reason |
 | `otc_accept_offer` | Fix a deal with one answer (unverified answers need `allowUnverified`) |
+| `otc_fill` | Fill a firm quote (`firm: true` in `otc_get_offers`): pay and receive in one transaction, or nothing happens |
 | `otc_send_offer` | Encrypted, signed quote to someone's bid (veil delivery available) or listing |
 | `otc_deal_status` | Accepted? Who has deposited? Time left? |
 | `otc_deposit` | Deposit your side (signs, or returns unsigned transactions) |
@@ -95,6 +96,23 @@ OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tg
 ```
 
 `maker unlist "Your desk name"` removes it. Posters then see a Maker badge on answers signed by that wallet. The page also builds a rules file for you. Step-by-step guide: MAKERS.md (MAKERS.md in the source repository).
+
+## Fill now: quotes that settle in one transaction
+
+*Comes with ombriq-mcp 0.6.0, which isn't released yet.*
+
+An ordinary quote needs both sides to deposit after it is taken, so the requester waits for you and hopes you follow through. A firm quote doesn't. You put inventory in your own desk contract, the autopilot signs prices against it, and the requester presses **Fill now**: they pay and receive in the same transaction, or nothing happens. You don't have to be online at that moment, and nobody can take your price and then not pay.
+
+```bash
+ombriq-mcp desk create                      # your own desk contract; this wallet signs its quotes
+ombriq-mcp desk fund <desk> wNVDAx 50       # what it can sell
+ombriq-mcp desk fund <desk> KNTQ 20000      # what it can buy with
+ombriq-mcp desk limit <desk> wNVDAx 20      # the most quotes can take out per UTC day (0, the default, means none)
+ombriq-mcp desk limit <desk> KNTQ 8000
+ombriq-mcp desk status <desk> wNVDAx KNTQ
+```
+
+Then name it in the rules file: `"desk": { "elysium": "0x…" }`. The autopilot answers with firm quotes whenever the desk covers the deal, and with ordinary quotes when it doesn't. `desk withdraw` takes the inventory back, `desk signer` replaces the signing key. The full guide, with how to keep the funds under a separate cold wallet, is in MAKERS.md.
 
 ## Built-in guidance
 

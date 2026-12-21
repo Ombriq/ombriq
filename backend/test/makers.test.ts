@@ -105,6 +105,41 @@ describe("maker track record", () => {
     assert.deepEqual(s, { accepted: 6, settled: 2, open: 2, unsettled: 2, settleRate: 0.5 });
   });
 
+  it("credits a desk's fills to the wallets behind it, and to nobody when the desk can't be read", async () => {
+    const now = 1_800_000_000;
+    const [owner, signer, broken] = ["0x00000000000000000000000000000000000000c1", "0x00000000000000000000000000000000000000c2", "0x00000000000000000000000000000000000000d2"];
+    const deal = (dealId: string, answerer: string): DealRef => ({ dealId, escrow: null, answerer, deadline: now - 10, settleTx: "0xabc", desk: true });
+    let reads = 0;
+    const keys = async (d: string) => {
+      reads++;
+      if (d === broken) throw new Error("rpc down");
+      return [owner.toUpperCase().replace("0X", "0x"), signer];
+    };
+    const s = await makerStats([owner, signer, broken], [deal("0x01", "0xdd"), deal("0x02", "0xdd"), deal("0x03", broken)], async () => 0, now, keys);
+    for (const w of [owner, signer]) assert.deepEqual(s.get(w), { accepted: 2, settled: 2, open: 0, unsettled: 0, settleRate: 1 });
+    assert.equal(s.get(broken)!.accepted, 0);
+    assert.equal(reads, 2, "each desk is read once");
+    // one wallet in both roles is counted once
+    assert.equal((await makerStats([owner], [deal("0x01", "0xdd")], async () => 0, now, async () => [owner, owner])).get(owner)!.settled, 1);
+  });
+
+  it("doesn't let a poster's terms put an unsettled deal on somebody's desk", async () => {
+    const t = setup();
+    const desk = privateKeyToAccount(generatePrivateKey()).address;
+    const post = await t.call("POST", "/rfqs", { side: "buy", token: TOKEN, payToken: "KNTQ", amount: "1000", replySeconds: 3600, encPubKey: b64(nacl.box.keyPair().publicKey) });
+    const q = await t.call("POST", `/rfqs/${post.json.id}/quotes`, { sellerEncPubKey: b64(nacl.box.keyPair().publicKey), nonce: b64(nacl.randomBytes(24)), ciphertext: b64(nacl.randomBytes(80)) });
+    const terms = { buyer: desk, seller: desk, token: TOKEN, amount: "1000", payToken: KNTQ, price: "5000000", sellerPayout: desk, referrer: "0x0000000000000000000000000000000000000000", relayerFee: "0", deadline: String(t.now() + 3600), salt: `0x${"03".repeat(32)}` };
+    const acc = await t.call("POST", `/rfqs/${post.json.id}/accept`, { quoteId: q.json.quoteId, terms }, post.json.manageToken);
+    assert.equal(acc.status, 400, "one wallet can't be both sides of an accepted deal");
+    assert.deepEqual(answeredDeals(t.db), []);
+    // and if such a row were ever there, it counts only with a verified settlement
+    const put = (tx: string | null) => t.db.prepare("UPDATE quotes SET status = 'accepted', deal_id = '0x03', terms_json = ?, escrow = ?, settle_tx = ? WHERE id = ?").run(JSON.stringify(terms), ESCROW, tx, q.json.quoteId);
+    put(null);
+    assert.deepEqual(answeredDeals(t.db), []);
+    put("0xabc");
+    assert.deepEqual(answeredDeals(t.db).map((d) => [d.answerer, d.desk]), [[desk.toLowerCase(), true]]);
+  });
+
   it("knows who answered from the accepted terms, on bids and on listings", async () => {
     const t = setup();
     const maker = privateKeyToAccount(generatePrivateKey()).address;

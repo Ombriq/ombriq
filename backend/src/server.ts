@@ -9,6 +9,7 @@ import { readReceipt } from "./receipt.ts";
 import { createRelayer } from "./relayer.ts";
 import { createSite } from "./site.ts";
 import { chainStats, type StatsChain } from "./stats.ts";
+import { MakerDeskAbi } from "./abi/MakerDesk.ts";
 import { OtcEscrowAbi } from "./abi/OtcEscrow.ts";
 import { blockscoutScheduled, firstScheduled, creationBlock, readControl, rpcScheduled, type ScanStore } from "./control.ts";
 import { getAddress, zeroAddress, type Address } from "viem";
@@ -324,6 +325,10 @@ const api = createApp({
     const desk = deskOfEscrow(desks, escrow);
     const [status, buyerFunded, sellerFunded] = await clientFor(desk?.chainId).readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "deals", args: [id] });
     return { status: Number(status), buyerFunded, sellerFunded };
+  },
+  readDeskKeys: (desk, escrow) => {
+    const c = clientFor(deskOfEscrow(desks, escrow)?.chainId);
+    return Promise.all((["owner", "signer"] as const).map((functionName) => c.readContract({ address: desk, abi: MakerDeskAbi, functionName })));
   },
   // LockedOtc lives on Elysium, next to the escrow it is the buyer on
   readLock: cfg.lockedOtc

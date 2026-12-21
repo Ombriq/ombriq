@@ -1158,6 +1158,10 @@ label.inline select {
 .offer strong {
   font: 600 16px var(--mono);
 }
+.offer > .btn {
+  flex: none;
+  white-space: nowrap;
+}
 .offer.best {
   border-color: var(--green);
   box-shadow: 0 0 0 1px var(--green-soft), 0 0 24px rgb(140 247 222 / 0.08);
@@ -1165,6 +1169,7 @@ label.inline select {
 .checks {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 6px;
 }

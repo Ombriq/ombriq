@@ -336,10 +336,17 @@ export async function vaultOwnerAction(vault: Address, action: "acceptOwnership"
 export async function sendOnElysium(tx: { to: Address; data: Hex; value?: bigint }) {
   const { wallet } = await connectWallet();
   const c = await publicClient();
+  const hash = await sendTx(wallet, tx);
+  const rc = await waitLanded(c, hash);
+  if (rc.status !== "success") throw new Error(`The transaction ran but reverted on Elysium (${hash}). Nothing changed.`);
+  return rc;
+}
+
+/** Send from a connected wallet on the chain it is on; its hash as soon as the wallet gives one (it lands later, see waitLanded). */
+export async function sendTx(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], tx: { to: Address; data: Hex; value?: bigint }): Promise<Hex> {
   const send = () => wallet.sendTransaction({ account: wallet.account, chain: wallet.chain, to: tx.to, data: tx.data, value: tx.value ?? 0n } as never);
-  let hash: Hex;
   try {
-    hash = await send();
+    return await send();
   } catch (e) {
     // MetaMask grants a site its accounts per network: on a network the site wasn't granted yet (Elysium, added
     // later) it refuses with 4100. Ask for the permission again (the wallet shows its prompt), then try once more.
@@ -347,13 +354,10 @@ export async function sendOnElysium(tx: { to: Address; data: Hex; value?: bigint
     try {
       await wallet.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] } as never);
     } catch {
-      throw new Error("Your wallet hasn't allowed this site on Elysium. In the wallet, open the connected sites, allow ombriq.com on the Elysium network (or disconnect and connect again), then try once more.");
+      throw new Error("Your wallet hasn't allowed this site on this network. In the wallet, open the connected sites, allow ombriq.com on it (or disconnect and connect again), then try once more.");
     }
-    hash = await send();
+    return await send();
   }
-  const rc = await waitLanded(c, hash);
-  if (rc.status !== "success") throw new Error(`The transaction ran but reverted on Elysium (${hash}). Nothing changed.`);
-  return rc;
 }
 
 /** EIP-1193 4100: the wallet hasn't authorised this site for the account or network. */

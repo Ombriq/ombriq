@@ -53,6 +53,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       private: z.boolean().optional(),
       /** a locked sale: the buyer gets the tokens on this schedule (LockedOtc), counted from when the deal is made */
       lock: LockPlanSchema.optional(),
+      /** the address of the request's one-time fill key (firm.ts), so makers can answer with quotes filled in one transaction */
+      fillKey: z.string().refine((a) => isAddress(a), "invalid fill key address").optional(),
     })
     .refine((v) => v.amount || (v.side === "buy" && v.sizeUsd), "give amount (token base units); buy bids may give sizeUsd instead");
 
@@ -81,8 +83,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     const manageToken = newToken();
     const t = now();
     db.prepare(
-      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id, private, lock_cliff, lock_end)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO rfqs (id, side, manage_hash, token, pay_token, amount, size_usd, buyer_enc_pubkey, note, expires_at, created_at, partial, chain_id, private, lock_cliff, lock_end, fill_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       body.side,
@@ -101,6 +103,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       body.private ? 1 : 0,
       body.lock ? body.lock.cliffSeconds : null,
       body.lock ? body.lock.endSeconds : null,
+      // a locked sale is paid through LockedOtc, which a maker's desk can't do
+      body.fillKey && !body.lock ? getAddress(body.fillKey) : null,
     );
     activity.add({ kind: "posted", ref: id, rfqId: id, side: body.side, token: getAddress(body.token), payToken, amount: body.amount ?? null, sizeUsd: body.sizeUsd ?? null, at: t });
     // The manage token is shown once. The share link carries no secret: the other side only needs the id.
@@ -214,6 +218,22 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     ).run(id, r.id, hashToken(quoteToken), body.sellerEncPubKey, body.nonce, body.ciphertext, now());
     activity.add({ kind: "answered", ref: id, rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: r.amount, sizeUsd: r.size_usd, at: now() });
     return c.json({ quoteId: id, quoteToken }, 201);
+  });
+
+  /**
+   * A maker puts a newer price in the place of its own quote, while the request is open. Firm quotes last minutes, so
+   * the autopilot keeps them fresh this way instead of filling the request with old ones.
+   */
+  app.post("/quotes/:id/refresh", async (c) => {
+    const q = db.prepare("SELECT * FROM quotes WHERE id = ?").get(c.req.param("id")) as unknown as QuoteRow | undefined;
+    if (!q) return c.json({ error: "not found" }, 404);
+    if (!tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
+    const r = rfq(q.rfq_id)!;
+    if (q.status !== "pending") return c.json({ error: `that answer is already ${q.status}` }, 409);
+    if (r.status !== "open" || r.expires_at <= now()) return c.json({ error: "rfq is closed" }, 409);
+    const body = CreateQuote.parse(await c.req.json());
+    db.prepare("UPDATE quotes SET seller_enc_pubkey = ?, nonce = ?, ciphertext = ? WHERE id = ? AND status = 'pending'").run(body.sellerEncPubKey, body.nonce, body.ciphertext, q.id);
+    return c.json({ ok: true });
   });
 
   /** The poster reads the encrypted quotes (still encrypted; decrypted client-side). */
@@ -405,6 +425,59 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     });
     await ensureVsDex(rec, deskOf(r).chainId).catch(() => {});
     return c.json({ ok: true, txHash: tx.toLowerCase() });
+  });
+
+  const Filled = z.object({ quoteId: z.string().min(1), txHash: z.string().refine(isHash, "invalid transaction hash") });
+
+  /**
+   * A firm quote was filled (firm.ts): the poster's page or the maker's autopilot reports the transaction, and the
+   * server reads the deal from the chain. The desk took that fill only with a signature of this request's fill key,
+   * so it is this request's, whatever its status here says by now: a fill that happened is always recorded.
+   */
+  app.post("/rfqs/:id/filled", async (c) => {
+    const r = rfq(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    const body = Filled.parse(await c.req.json());
+    const q = db.prepare("SELECT * FROM quotes WHERE id = ? AND rfq_id = ?").get(body.quoteId, r.id) as unknown as QuoteRow | undefined;
+    if (!q) return c.json({ error: "quote not found" }, 404);
+    if (!tokenMatches(bearer(c), r.manage_hash) && !tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
+    const desk = deskOf(r);
+    let rec: DealReceipt;
+    try {
+      rec = await receiptFor(body.txHash as Hex, desk.chainId);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
+    }
+    if (!rec.fill || !r.fill_key || rec.fill.takerKey !== getAddress(r.fill_key)) return c.json({ error: "that transaction didn't fill a quote of this request" }, 400);
+    if (getAddress(rec.terms.token) !== r.token || getAddress(rec.terms.payToken) !== r.pay_token || rec.fill.deskSells !== (r.side === "buy"))
+      return c.json({ error: "that fill traded something else than this request" }, 400);
+
+    const tx = body.txHash.toLowerCase();
+    const id = rec.dealId;
+    // the maker and the poster both report it; the first one counts
+    const known = db.prepare("SELECT id FROM quotes WHERE rfq_id = ? AND lower(deal_id) = ?").get(r.id, id.toLowerCase()) as { id: string } | undefined;
+    if (known) return c.json({ ok: true, dealId: id, txHash: tx, quoteId: known.id });
+    if (q.deal_id) return c.json({ error: "that quote already has another deal" }, 409);
+    const termsJson = JSON.stringify(rec.terms);
+    const fills = fillsOf(r);
+    const first = !r.deal_id;
+    const complete = !r.partial || (r.amount !== null && fills.sum + BigInt(rec.terms.amount) >= BigInt(r.amount));
+    db.exec("BEGIN");
+    try {
+      db.prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ?, settle_tx = ? WHERE id = ?").run(id, termsJson, desk.escrow, tx, q.id);
+      if (first) db.prepare("UPDATE rfqs SET accepted_quote_id = ?, deal_id = ?, terms_json = ?, escrow = ?, settle_tx = ? WHERE id = ?").run(q.id, id, termsJson, desk.escrow, tx, r.id);
+      if (complete) {
+        db.prepare("UPDATE rfqs SET status = 'accepted' WHERE id = ?").run(r.id);
+        db.prepare("UPDATE quotes SET status = 'rejected' WHERE rfq_id = ? AND status = 'pending'").run(r.id);
+      }
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    activity.add({ kind: "settled", ref: id.toLowerCase(), rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: rec.terms.amount, sizeUsd: null, tx, at: now() });
+    await ensureVsDex(rec, desk.chainId).catch(() => {});
+    return c.json({ ok: true, dealId: id, txHash: tx, quoteId: q.id });
   });
 
   /** The responder checks on their quote; once accepted they get the exact terms to deposit against. */

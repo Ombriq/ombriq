@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { fillKeyAddress } from "../../../backend/src/firm.ts";
 import { getAddress, parseUnits, zeroAddress, type Address } from "viem";
 import { api } from "../lib/api.ts";
 import { tokenInfo, type TokenInfo } from "../lib/chain.ts";
@@ -104,6 +105,7 @@ export function NewBlock({ initialSide, onClose }: { initialSide: "buy" | "sell"
       amount: base.toString(),
       replySeconds: win,
       encPubKey: btoa(String.fromCharCode(...keys.publicKey)),
+      fillKey: fillKeyAddress(keys.secretKey),
       note: note.trim() || undefined,
       lock: lockOn ? plan : undefined,
       // a locked sale is taken whole: one buyer, one lock contract

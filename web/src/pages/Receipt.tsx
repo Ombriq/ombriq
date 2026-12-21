@@ -139,16 +139,26 @@ export function Receipt({ tx }: { tx: Hex }) {
       <section className="card">
         <dl className="kv">
           <dt>Buyer</dt>
-          <dd>{addr(t.buyer)}</dd>
+          <dd>
+            {addr(r.fill?.deskSells ? r.fill.taker : t.buyer)}
+            {r.fill && !r.fill.deskSells && <span className="muted small"> · a maker's desk</span>}
+          </dd>
           <dt>Seller</dt>
           <dd>
-            {addr(t.seller)}
+            {addr(r.fill && !r.fill.deskSells ? r.fill.taker : t.seller)}
+            {r.fill?.deskSells && <span className="muted small"> · a maker's desk, filled in one transaction</span>}
             {r.settledBy === "depositTokensFor" && <span className="muted small"> · one-time wallet (veil delivery)</span>}
           </dd>
           <dt>Seller received</dt>
           <dd>
             {f(r.sellerProceeds)} → {addr(t.sellerPayout)}
           </dd>
+          {r.fill?.deskSells && (
+            <>
+              <dt>Tokens went to</dt>
+              <dd>{addr(r.fill.to)}</dd>
+            </>
+          )}
           <dt>Fee</dt>
           <dd>
             {f(totalFee.toString())}

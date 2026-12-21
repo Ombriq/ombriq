@@ -726,7 +726,7 @@ function Agents() {
           </span>
         ))}
         <Link to="/developers" className="rm-code more">
-          all 21 tools, the SDK and the API
+          all 22 tools, the SDK and the API
         </Link>
       </div>
     </section>
