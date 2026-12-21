@@ -18,7 +18,7 @@ import httpx
 
 API = os.environ.get("OMBRIQ_API", "http://localhost:8787/api").rstrip("/")
 SITE = API[: -len("/api")] if API.endswith("/api") else API
-MCP_RELEASE = API.rsplit("/api", 1)[0] + "/downloads/ombriq-mcp-0.5.0.tgz"
+MCP_RELEASE = API.rsplit("/api", 1)[0] + "/downloads/ombriq-mcp-0.6.0.tgz"
 
 _client = httpx.Client(timeout=20.0, headers={"user-agent": "ombriq-hf-space/1.0"})
 _cache: dict[str, tuple[float, object]] = {}

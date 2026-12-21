@@ -2,7 +2,7 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
-## Unreleased: Fill now
+## 2026-12-22: Fill now
 
 - **Fill now.** A maker can back its quotes with a desk contract that already holds the inventory. Such a quote settles in one transaction: you pay and receive in the same moment, or nothing happens and you only lose the gas. The quotes page shows how long each price holds, refreshes it by itself, and says why when one can't be filled. You can have the tokens sent to another address.
 - **Only the requester can fill.** Every request gets a one-time key, derived from its key link, that signs who fills and who is paid. Copying a pending fill gains nothing. Your browser also checks that the desk runs the published [`MakerDesk`](contracts/src/MakerDesk.sol) code before it asks your wallet for anything.

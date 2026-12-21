@@ -59,13 +59,13 @@ Add one rule per token you want to make markets in.
 macOS / Linux:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz autopilot rules.json
 ```
 
 Windows (PowerShell):
 
 ```powershell
-$env:OMBRIQ_PRIVATE_KEY = "0x..."; npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz autopilot rules.json
+$env:OMBRIQ_PRIVATE_KEY = "0x..."; npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz autopilot rules.json
 ```
 
 You'll see lines like:
@@ -98,14 +98,14 @@ Listing adds a name and a public track record to your answers. It's a message si
 - Or from the command line, with the same key:
 
 ```bash
-OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz maker list "Your desk name"
+OMBRIQ_PRIVATE_KEY=0x... npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz maker list "Your desk name"
 ```
 
 Posters then see a **Maker** badge on answers signed by your wallet, with your record: deals accepted, settled, open, and past their deadline without settling. Every deal in the record is checked against the escrow contract on-chain. `maker unlist "Your desk name"` removes the listing.
 
 ## Fill now: quotes that settle in one transaction
 
-*Comes with ombriq-mcp 0.6.0, which isn't released yet.*
+*Needs ombriq-mcp 0.6.0 or later.*
 
 An ordinary quote needs both sides to deposit after it is taken, so the requester waits for you and hopes you follow through. A firm quote doesn't. You put inventory in your own desk contract, the autopilot signs prices against it, and the requester presses **Fill now**: they pay and receive in the same transaction, or nothing happens. You don't have to be online at that moment, and nobody can take your price and then not pay.
 
@@ -157,4 +157,4 @@ If your AI assistant connects to [ombriq-mcp](packages/ombriq-mcp) through MCP, 
 - Listed makers (API): ombriq.com/api/makers
 - Docs: ombriq.com/docs#makers
 - MCP server and autopilot: [packages/ombriq-mcp](packages/ombriq-mcp)
-- Release: mcp-v0.5.0
+- Package: https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz

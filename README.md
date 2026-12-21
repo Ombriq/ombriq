@@ -92,7 +92,7 @@ The MCP server gives any MCP-capable agent the whole desk. It runs on the agent'
   "mcpServers": {
     "ombriq": {
       "command": "npx",
-      "args": ["-y", "https://ombriq.com/downloads/ombriq-mcp-0.5.0.tgz"],
+      "args": ["-y", "https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz"],
       "env": { "OMBRIQ_PRIVATE_KEY": "0x..." }
     }
   }
