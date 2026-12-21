@@ -24,6 +24,10 @@ const FUND_WINDOWS = [
 
 type Answer = { q: SealedQuote; price: bigint; amount: string; from: string; ghost: boolean; message?: string; raw: Offer | BuyerBidMsg; /** a firm quote: filled in one transaction instead of accepted */ firm?: SignedFirm };
 
+/** What a signature check was made for: the quote and everything it says once decrypted. Not its ciphertext, which can be made
+ *  to open to different contents under another key or nonce. */
+const contentsOf = (a: Answer) => JSON.stringify([a.q.id, a.raw]);
+
 const STEPS: Record<FillStep, string> = {
   check: "Checking the price…",
   sign: "Sign in your wallet…",
@@ -131,14 +135,14 @@ export function BuyerBid({ id }: { id: string }) {
     api.makers().then((list) => setMakers(new Map(list.map((m) => [m.address.toLowerCase(), m]))), () => {});
   }, []);
 
-  // Per answer: signed by the wallet it names? Does that wallet hold enough right now? Kept by the quote's own bytes, not
-  // its id, so a verdict never carries over to other contents.
+  // Per answer: signed by the wallet it names? Does that wallet hold enough right now? Kept by the quote's
+  // contents (contentsOf), so a verdict never carries over to others.
   const [checks, setChecks] = useState<Record<string, { verified: boolean; hasFunds: boolean | null }>>({});
   useEffect(() => {
     if (!rfq) return;
     let alive = true;
     for (const a of answers) {
-      if (a.firm || checks[a.q.ciphertext]) continue;
+      if (a.firm || checks[contentsOf(a)]) continue;
       const who = getAddress(a.from);
       Promise.all([
         verifyAnswerSig(who, answerMessage(id, side, who, a.amount, a.price.toString()), (a.raw as { sig?: unknown }).sig, rfq.chainId),
@@ -148,9 +152,9 @@ export function BuyerBid({ id }: { id: string }) {
               () => null,
             ),
       ])
-        .then(([verified, hasFunds]) => alive && setChecks((c) => ({ ...c, [a.q.ciphertext]: { verified, hasFunds } })))
+        .then(([verified, hasFunds]) => alive && setChecks((c) => ({ ...c, [contentsOf(a)]: { verified, hasFunds } })))
         // a signature that can't even be checked counts as unverified, so the answer is never left without a label
-        .catch(() => alive && setChecks((c) => ({ ...c, [a.q.ciphertext]: { verified: false, hasFunds: null } })));
+        .catch(() => alive && setChecks((c) => ({ ...c, [contentsOf(a)]: { verified: false, hasFunds: null } })));
     }
     return () => {
       alive = false;
@@ -180,7 +184,7 @@ export function BuyerBid({ id }: { id: string }) {
       clearInterval(t);
     };
   }, [firmKey, rfq?.chainId]);
-  const good = (a: Answer) => (a.firm ? (firmChecks[a.firm.sig]?.ok ?? false) : (checks[a.q.ciphertext]?.verified ?? false));
+  const good = (a: Answer) => (a.firm ? (firmChecks[a.firm.sig]?.ok ?? false) : (checks[contentsOf(a)]?.verified ?? false));
 
   // Verified answers first, then best price.
   const ranked = useMemo(
@@ -241,7 +245,7 @@ export function BuyerBid({ id }: { id: string }) {
   });
   const accept = useAction(async (a: Answer) => {
     if (!rfq) return;
-    if (!checks[a.q.ciphertext]?.verified) {
+    if (!checks[contentsOf(a)]?.verified) {
       const ok = window.confirm(
         "This quote isn't signed by the wallet it names. It may be fake: someone using another wallet's address to tie up your deal until the deadline. Take it anyway?",
       );
@@ -531,15 +535,15 @@ export function BuyerBid({ id }: { id: string }) {
                         {!fillState(a.firm).off && <Pill tone="info">price holds {fmtLeft(secondsLeft(a.firm, now))}</Pill>}
                         {fillState(a.firm).note && <span className="warn-text small">{fillState(a.firm).note}</span>}
                       </>
-                    ) : !checks[a.q.ciphertext] ? (
+                    ) : !checks[contentsOf(a)] ? (
                       <Pill tone="muted">checking…</Pill>
                     ) : (
                       <>
-                        <Pill tone={checks[a.q.ciphertext].verified ? "ok" : "warn"}>{checks[a.q.ciphertext].verified ? "signed by this wallet" : "unverified"}</Pill>
-                        {checks[a.q.ciphertext].verified && !a.ghost && makerPill(a.from)}
-                        {checks[a.q.ciphertext].hasFunds === true && <Pill tone="ok">{side === "buy" ? "holds the tokens" : "has the funds"}</Pill>}
-                        {checks[a.q.ciphertext].hasFunds === false && <Pill tone="warn">{side === "buy" ? "doesn't hold the tokens" : "not enough funds"}</Pill>}
-                        {checks[a.q.ciphertext].hasFunds === null && a.ghost && <Pill tone="muted">funded after accept</Pill>}
+                        <Pill tone={checks[contentsOf(a)].verified ? "ok" : "warn"}>{checks[contentsOf(a)].verified ? "signed by this wallet" : "unverified"}</Pill>
+                        {checks[contentsOf(a)].verified && !a.ghost && makerPill(a.from)}
+                        {checks[contentsOf(a)].hasFunds === true && <Pill tone="ok">{side === "buy" ? "holds the tokens" : "has the funds"}</Pill>}
+                        {checks[contentsOf(a)].hasFunds === false && <Pill tone="warn">{side === "buy" ? "doesn't hold the tokens" : "not enough funds"}</Pill>}
+                        {checks[contentsOf(a)].hasFunds === null && a.ghost && <Pill tone="muted">funded after accept</Pill>}
                       </>
                     )}
                   </div>
