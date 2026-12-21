@@ -250,7 +250,20 @@ export function Makers() {
         </p>
       </section>
 
-      <h2>3. List yourself (optional)</h2>
+      <h2>3. Get filled in one transaction (optional)</h2>
+      <section className="card mk-run">
+        <p className="muted small">
+          With inventory in your own desk contract, your quotes carry a Fill now button: the requester pays and receives in one transaction, and you
+          don't have to be online. Only the wallet you create it with can take the funds out.
+        </p>
+        <div className="mk-acts">
+          <Link className="btn" to="/desk">
+            Open your maker desk
+          </Link>
+        </div>
+      </section>
+
+      <h2>4. List yourself (optional)</h2>
       <section className="card mk-list">
         <p className="muted small">
           Listing adds a name and a public track record to your quotes: requesters see a Maker badge on quotes signed by your wallet. It's a signed

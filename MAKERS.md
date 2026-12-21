@@ -111,7 +111,9 @@ An ordinary quote needs both sides to deposit after it is taken, so the requeste
 
 ### Set up your desk
 
-Run these with the maker wallet's key in `OMBRIQ_PRIVATE_KEY`, as above. `ombriq-mcp` stands for `npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz`. For the stocks desk add `--chain hyperevm`.
+The simplest way is [ombriq.com/desk](https://ombriq.com/desk): connect the wallet that should own the desk, name your autopilot's wallet as its signer, then fund it and set limits there. The owner's key never leaves your wallet.
+
+Or from the command line. Run these with the maker wallet's key in `OMBRIQ_PRIVATE_KEY`, as above. `ombriq-mcp` stands for `npx -y https://ombriq.com/downloads/ombriq-mcp-0.6.0.tgz`. For the stocks desk add `--chain hyperevm`.
 
 1. **Create it.** `ombriq-mcp desk create` prints the address of your desk. It is your own contract: Ombriq has no key to it.
 2. **Fund it.** `ombriq-mcp desk fund <desk> wNVDAx 50` for what you sell, `ombriq-mcp desk fund <desk> KNTQ 20000` for what you buy with. A plain transfer to the desk works too.

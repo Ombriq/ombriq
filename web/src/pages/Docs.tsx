@@ -979,7 +979,8 @@ GET  ${origin}/api/openapi.json         the full spec`}</Code>
             <h3 className="dx-h3">Fill now: quotes that settle in one transaction</h3>
             <p className="dx-p">
               With inventory in your own desk contract, the autopilot sends firm prices that requesters fill in one transaction, without
-              waiting for you to deposit.
+              waiting for you to deposit. Create and run the desk on <Link to="/desk">Maker desk</Link> with the wallet that should own it, or from
+              the command line:
             </p>
             <Code>{`ombriq-mcp desk create                  # your own contract; add --owner 0x… to keep the funds under a cold wallet
 ombriq-mcp desk fund <desk> wNVDAx 50

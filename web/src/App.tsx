@@ -30,6 +30,7 @@ import { Stocks } from "./ui/Stocks.tsx";
 import { RoomFoot, RoomTop } from "./ui/Shell.tsx";
 
 // the shielded pool loads its proving code (Poseidon, Merkle trees, snarkjs) only when it is opened
+const Desk = lazy(() => import("./pages/Desk.tsx").then((m) => ({ default: m.Desk })));
 const Shielded = lazy(() => import("./pages/Shielded.tsx").then((m) => ({ default: m.Shielded })));
 
 /** Marketing pages get the site header; everything else is the app. */
@@ -76,6 +77,12 @@ function route(path: string) {
       return <Slippage />;
     case "/makers":
       return <Makers />;
+    case "/desk":
+      return (
+        <Suspense fallback={<p className="muted">Loading the maker desk…</p>}>
+          <Desk />
+        </Suspense>
+      );
     case "/bridge":
       return <Bridge />;
     case "/stocks":
@@ -124,6 +131,7 @@ const TITLES: Record<string, string> = {
   "/refer": "Referrals",
   "/slippage": "Slippage calculator",
   "/makers": "Makers",
+  "/desk": "Maker desk",
   "/how": "How it works",
   "/security": "Security",
   "/docs": "Docs",

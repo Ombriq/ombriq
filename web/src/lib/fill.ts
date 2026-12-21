@@ -20,7 +20,7 @@ export const secondsLeft = (f: SignedFirm, now = Math.floor(Date.now() / 1000)) 
 
 const deskChecks = new Map<string, Promise<MakerDeskCheck>>();
 /** Is this really a maker's desk on Ombriq's escrow? Read from the chain's public nodes, like verifyEscrow; a verdict is kept. */
-function verifyDesk(desk: Address, escrow: Address, chainId: number): Promise<MakerDeskCheck> {
+export function verifyDesk(desk: Address, escrow: Address, chainId: number): Promise<MakerDeskCheck> {
   const k = `${chainId}:${desk.toLowerCase()}:${escrow.toLowerCase()}`;
   let p = deskChecks.get(k);
   if (!p) {

@@ -60,7 +60,7 @@ const CSP = [
 ].join("; ");
 
 /** Every path the web app has a page for. Keep in step with route() in web/src/App.tsx. */
-const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/bridge", "/stocks", "/otc/stocks", "/swap", "/safe", "/locks", "/shielded"]);
+const PAGES = new Set(["/", "/markets", "/about", "/app", "/otc", "/trade", "/mine", "/how", "/developers", "/security", "/roadmap", "/docs", "/stats", "/refer", "/slippage", "/makers", "/desk", "/bridge", "/stocks", "/otc/stocks", "/swap", "/safe", "/locks", "/shielded"]);
 const PAGE_ROUTES = [/^\/bid\/[\w-]+$/, /^\/rfq\/[\w-]+$/, /^\/offer\/[\w-]+$/, /^\/receipt\/0x[0-9a-fA-F]{64}$/];
 export const appPath = (path: string) => {
   const p = path.length > 1 ? trimEnd(path, "/") : path;

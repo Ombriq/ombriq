@@ -6511,6 +6511,18 @@ html, body { overflow-x: clip; }
   gap: 10px;
   flex-wrap: wrap;
 }
+.dk-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.dk-top .btn {
+  margin-left: auto;
+}
+.dk-saved {
+  justify-content: space-between;
+}
 .mk-table td,
 .mk-table th {
   white-space: nowrap;

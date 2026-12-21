@@ -342,8 +342,8 @@ export async function sendOnElysium(tx: { to: Address; data: Hex; value?: bigint
   return rc;
 }
 
-/** Send from a connected wallet on the chain it is on; its hash as soon as the wallet gives one (it lands later, see waitLanded). */
-export async function sendTx(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], tx: { to: Address; data: Hex; value?: bigint }): Promise<Hex> {
+/** Send from a connected wallet on the chain it is on (without `to` it creates a contract); its hash as soon as the wallet gives one (it lands later, see waitLanded). */
+export async function sendTx(wallet: Awaited<ReturnType<typeof connectWallet>>["wallet"], tx: { to?: Address; data: Hex; value?: bigint }): Promise<Hex> {
   const send = () => wallet.sendTransaction({ account: wallet.account, chain: wallet.chain, to: tx.to, data: tx.data, value: tx.value ?? 0n } as never);
   try {
     return await send();

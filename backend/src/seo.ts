@@ -143,6 +143,11 @@ ${faqHtml}`,
       description: `Make markets on ${N}: quote OTC requests on Elysium by rule with the autopilot, from your own wallet. No sign-up; keys stay on your machine.`,
       body: `<h1>Be the liquidity. Keep the spread.</h1><p>A maker quotes requests by rule: which tokens, which side, a spread against the live price, caps per deal and in total. The autopilot runs on your own machine with your own wallet. Listed makers: <a href="/api/makers">/api/makers</a>.</p>`,
     },
+    "/desk": {
+      title: `Maker desk · ${N}`,
+      description: `Your own desk contract on ${N}: fund it, set daily limits and withdraw from your wallet. It backs quotes that requesters fill in one transaction.`,
+      body: `<h1>Your inventory. Your contract.</h1><p>A maker's desk holds what it trades with and backs quotes that settle in one transaction. The autopilot signs the prices; only the owner's wallet can take the funds out.</p>`,
+    },
     "/stats": {
       title: `Stats · ${N}`,
       description: `Desk stats: settled OTC volume, deals, fees and the ${T} buy-and-burn on Elysium, checked against the escrow contract.`,

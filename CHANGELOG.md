@@ -2,6 +2,10 @@
 
 Notable changes for people who use or build on the desk. Dates are UTC.
 
+## 2026-12-22: the maker desk page
+
+- **Run your desk from your wallet.** [/desk](https://ombriq.com/desk) creates a maker's desk contract, funds it, sets daily limits, withdraws, changes the signer and closes it. The owner's key stays in the wallet; before, only the command line could do this.
+
 ## 2026-12-22: Fill now
 
 - **Fill now.** A maker can back its quotes with a desk contract that already holds the inventory. Such a quote settles in one transaction: you pay and receive in the same moment, or nothing happens and you only lose the gas. The quotes page shows how long each price holds, refreshes it by itself, and says why when one can't be filled. You can have the tokens sent to another address.
