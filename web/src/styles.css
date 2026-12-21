@@ -6520,6 +6520,12 @@ html, body { overflow-x: clip; }
 .dk-top .btn {
   margin-left: auto;
 }
+.dk-addr {
+  overflow-wrap: anywhere;
+}
+.dk-check {
+  margin-bottom: 14px;
+}
 .dk-saved {
   justify-content: space-between;
 }

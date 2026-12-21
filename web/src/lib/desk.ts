@@ -112,8 +112,11 @@ export function amountOf(text: string, t: Pick<TokenInfo, "symbol" | "decimals">
   return n;
 }
 
+type Row = Pick<DeskRow, "asset" | "symbol" | "decimals">;
 export type DeskAction =
-  | { do: "fund" | "withdraw" | "limit"; row: Pick<DeskRow, "asset" | "symbol" | "decimals">; amount: bigint }
+  | { do: "withdraw"; row: Row; amount: bigint }
+  /** what puts funds within a quote's reach names the signer the owner has agreed to */
+  | { do: "fund" | "limit"; row: Row; amount: bigint; signer: Address }
   | { do: "signer"; signer: Address };
 
 /** Run one action from the connected wallet and wait until it has run on the desk's chain. */
@@ -123,6 +126,10 @@ export async function runDesk(desk: Address, chainId: number, a: DeskAction): Pr
   const owner = (await c.readContract({ address: desk, abi: MakerDeskAbi, functionName: "owner" })) as Address;
   // funding is refused from other wallets too: only the owner could ever take it back out
   if (!isAddressEqual(owner, account)) throw new Error(`Connect the desk's owner wallet (${owner}). This one is ${account}. Nothing was sent.`);
+  if (a.do === "fund" || a.do === "limit") {
+    const now = (await c.readContract({ address: desk, abi: MakerDeskAbi, functionName: "signer" })) as Address;
+    if (!isAddressEqual(now, a.signer)) throw new Error(`This desk's quotes are signed by ${now}, not by ${a.signer}. Nothing was sent.`);
+  }
 
   let tx: { to: Address; data: Hex; value?: bigint };
   if (a.do === "signer") {
@@ -166,25 +173,40 @@ export async function createDesk(chainId: number, signer: Address): Promise<{ de
   return { desk, hash };
 }
 
-// ─────────────────────────── the desks this browser has opened ───────────────────────────
+// ─────────────────────────── the desks this browser knows ───────────────────────────
 
+/**
+ * Anyone can create a desk that names somebody else as its owner and themselves as its signer, and send the owner a
+ * link to it: whatever the owner put in would go to that signer's quotes. So being the owner proves nothing. A desk
+ * is known here once its signer was chosen in this browser, or typed in and matched against the chain.
+ */
 export interface SavedDesk {
   address: Address;
   chainId: number;
+  /** the signer the owner agreed to */
+  signer: Address;
+  /** every signer it is known to have had: naming one again makes its unexpired prices good again */
+  signers: Address[];
 }
 const KEY = "ombriq.desks";
 
 export function savedDesks(): SavedDesk[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]") as SavedDesk[];
-    return Array.isArray(v) ? v.filter((d) => typeof d?.address === "string" && typeof d?.chainId === "number") : [];
+    return Array.isArray(v) ? v.filter((d) => typeof d?.address === "string" && typeof d?.chainId === "number" && typeof d?.signer === "string" && Array.isArray(d?.signers)) : [];
   } catch {
     return [];
   }
 }
 
-export function saveDesk(d: SavedDesk) {
-  const rest = savedDesks().filter((x) => x.address !== d.address || x.chainId !== d.chainId);
+const isDesk = (d: { address: Address; chainId: number }) => (x: SavedDesk) => x.address === d.address && x.chainId === d.chainId;
+export const savedDesk = (d: { address: Address; chainId: number }): SavedDesk | null => savedDesks().find(isDesk(d)) ?? null;
+
+/** Remember that the owner agreed to this signer for this desk. */
+export function saveDesk(a: { address: Address; chainId: number; signer: Address }) {
+  const before = savedDesk(a);
+  const d: SavedDesk = { address: a.address, chainId: a.chainId, signer: a.signer, signers: [...new Set([...(before?.signers ?? []), a.signer])] };
+  const rest = savedDesks().filter((x) => !isDesk(a)(x));
   try {
     localStorage.setItem(KEY, JSON.stringify([d, ...rest].slice(0, 12)));
   } catch {

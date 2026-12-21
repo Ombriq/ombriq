@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { formatUnits, getAddress, isAddress, zeroAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { chainName, connectWallet, desks, explorerAddr, tokenInfo, type DeskInfo } from "../lib/chain.ts";
-import { amountOf, createDesk, readDesk, rowState, runDesk, savedDesks, saveDesk, type DeskAction, type DeskRow, type DeskView } from "../lib/desk.ts";
+import { amountOf, createDesk, readDesk, rowState, runDesk, savedDesk, savedDesks, saveDesk, type DeskAction, type DeskRow, type DeskView } from "../lib/desk.ts";
+import { knownToken } from "../lib/tokens.ts";
 import { Copy, Err, Link, Pill, short, useAction } from "../lib/ui.tsx";
 
 type Open = { address: Address; chainId: number };
@@ -76,7 +77,7 @@ function Start({ chains, onOpen }: { chains: DeskInfo[]; onOpen: (d: Open) => vo
     const s = signer.trim();
     if (!isAddress(s) || s === zeroAddress) throw new Error("Enter the address of the wallet your autopilot runs with.");
     const r = await createDesk(chainId, getAddress(s));
-    saveDesk({ address: r.desk, chainId });
+    saveDesk({ address: r.desk, chainId, signer: getAddress(s) });
     onOpen({ address: r.desk, chainId });
   });
   const find = useAction(async () => {
@@ -154,6 +155,12 @@ function DeskPanel({ desk, onLeave }: { desk: Open; onLeave: () => void }) {
   const [readErr, setReadErr] = useState<string | null>(null);
   const [extra, setExtra] = useState<Address[]>([]);
   const [done, setDone] = useState<string | null>(null);
+  // the signer the owner agreed to in this browser, if any (SavedDesk)
+  const [agreed, setAgreed] = useState<Address | null>(() => savedDesk(desk)?.signer ?? null);
+  const agree = (signer: Address) => {
+    saveDesk({ ...desk, signer });
+    setAgreed(signer);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -175,7 +182,7 @@ function DeskPanel({ desk, onLeave }: { desk: Open; onLeave: () => void }) {
   const act = useAction(async (a: DeskAction, said: string) => {
     setDone(null);
     await runDesk(desk.address, desk.chainId, a);
-    if (view) saveDesk({ address: desk.address, chainId: desk.chainId });
+    if (a.do === "signer" && a.signer !== zeroAddress) agree(a.signer);
     setDone(said);
     await load();
   });
@@ -222,7 +229,7 @@ function DeskPanel({ desk, onLeave }: { desk: Open; onLeave: () => void }) {
             <span className="mono">{short(view.owner)}</span> {mine && <span className="muted small">this wallet</span>}
           </dd>
           <dt>Signer</dt>
-          <dd className="mono">{view.closed ? "none" : short(view.signer)}</dd>
+          <dd className="mono dk-addr">{view.closed ? "none" : view.signer}</dd>
         </dl>
         {view.signer === view.owner && <p className="err">Owner and signer are the same wallet. If the key on your server leaks, everything in the desk is lost with it.</p>}
         <Err msg={readErr} />
@@ -285,7 +292,7 @@ function DeskPanel({ desk, onLeave }: { desk: Open; onLeave: () => void }) {
           </p>
         </section>
       ) : (
-        <Manage view={view} busy={act.busy} run={act.run} done={done} error={act.error} onAdd={(a) => setExtra((x) => (x.includes(a) ? x : [...x, a]))} />
+        <Manage view={view} trusted={view.closed || agreed === view.signer} onAgree={agree} busy={act.busy} run={act.run} done={done} error={act.error} onAdd={(a) => setExtra((x) => (x.includes(a) ? x : [...x, a]))} />
       )}
 
       <h2>Quote from it</h2>
@@ -303,14 +310,17 @@ function DeskPanel({ desk, onLeave }: { desk: Open; onLeave: () => void }) {
   );
 }
 
-function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy: boolean; run: (a: DeskAction, said: string) => Promise<void>; done: string | null; error: string | null; onAdd: (a: Address) => void }) {
+function Manage({ view, trusted, onAgree, busy, run, done, error, onAdd }: { view: DeskView; trusted: boolean; onAgree: (signer: Address) => void; busy: boolean; run: (a: DeskAction, said: string) => Promise<void>; done: string | null; error: string | null; onAdd: (a: Address) => void }) {
   const [asset, setAsset] = useState<Address>(view.rows[0].asset);
   const [amount, setAmount] = useState("");
   const [bad, setBad] = useState<string | null>(null);
   const [other, setOther] = useState("");
   const [signer, setSigner] = useState("");
   const [sure, setSure] = useState(false);
-  const row = view.rows.find((r) => r.asset === asset) ?? view.rows[0];
+  const [again, setAgain] = useState<string | null>(null);
+  const [mine, setMine] = useState("");
+  // never another token in its place: an amount typed for one must not be sent as another
+  const row = view.rows.find((r) => r.asset === asset);
   // a finished amount is cleared, so a second press can't send it again
   useEffect(() => {
     if (!done) return;
@@ -320,6 +330,7 @@ function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy:
 
   const move = (what: "fund" | "withdraw" | "limit") => {
     setBad(null);
+    if (!row) return;
     let n: bigint;
     try {
       n = amountOf(amount, row, what === "limit");
@@ -328,31 +339,67 @@ function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy:
       return;
     }
     const x = `${show(n, row.decimals)} ${row.symbol}`;
-    void run({ do: what, row, amount: n }, what === "fund" ? `Added ${x}.` : what === "withdraw" ? `Withdrew ${x} to your wallet.` : `Quotes can now take out ${x} a day.`);
+    void run(what === "withdraw" ? { do: what, row, amount: n } : { do: what, row, amount: n, signer: view.signer }, what === "fund" ? `Added ${x}.` : what === "withdraw" ? `Withdrew ${x} to your wallet.` : `Quotes can now take out ${x} a day.`);
+  };
+  const choose = (a: Address) => {
+    setAsset(a);
+    setAmount("");
+    setBad(null);
+  };
+  const agree = () => {
+    setBad(null);
+    const s = mine.trim();
+    if (!isAddress(s)) return setBad("Enter the address of the wallet your autopilot runs with.");
+    if (getAddress(s) !== view.signer) return setBad(`This desk isn't signed by that wallet but by ${view.signer}. Don't put anything in it unless you know that wallet.`);
+    onAgree(view.signer);
   };
   const add = useAction(async () => {
     const a = other.trim();
     if (!isAddress(a)) throw new Error("Enter a token's address.");
     const t = await tokenInfo(getAddress(a), view.chainId);
     onAdd(t.address);
-    setAsset(t.address);
+    choose(t.address);
     setOther("");
   });
   const change = () => {
     setBad(null);
     const s = signer.trim();
     if (!isAddress(s) || s === zeroAddress) return setBad("Enter the address of the wallet your autopilot runs with.");
-    void run({ do: "signer", signer: getAddress(s) }, `Quotes are now signed by ${short(s)}. Every earlier price is void.`);
+    const to = getAddress(s);
+    if (to === view.signer) return setBad("That wallet signs this desk's quotes already.");
+    // the contract only looks at who signs now, so an earlier signer's prices come back with it
+    if (savedDesk(view)?.signers.includes(to) && again !== to) return setAgain(to);
+    setAgain(null);
+    void run({ do: "signer", signer: to }, `Quotes are now signed by ${short(to)}. Prices from any other signer are void.`);
   };
 
   return (
     <>
       <h2>Fund it and set limits</h2>
+      {!trusted && (
+        <section className="card mk-form dk-check">
+          <p>
+            <b>Is this your desk?</b> Anyone can create a desk that names your wallet as its owner, and sign its quotes themselves. What you add
+            would go to them.
+          </p>
+          <div className="mk-row">
+            <label>
+              <span className="muted small">Enter the wallet your autopilot runs with. Don't copy it from this page.</span>
+              <input value={mine} onChange={(e) => setMine(e.target.value)} placeholder="0x…" spellCheck={false} />
+            </label>
+            <button className="btn primary" disabled={!mine.trim()} onClick={agree}>
+              Check the signer
+            </button>
+          </div>
+          <p className="muted small">Until it matches you can only withdraw or close.</p>
+        </section>
+      )}
       <section className="card mk-form">
         <div className="mk-row">
           <label>
             <span className="muted small">Token</span>
-            <select value={row.asset} onChange={(e) => setAsset(e.target.value as Address)}>
+            <select value={asset} onChange={(e) => choose(e.target.value as Address)}>
+              {!row && <option value={asset}>{knownToken(asset)?.symbol ?? short(asset)}</option>}
               {view.rows.map((r) => (
                 <option key={r.asset} value={r.asset}>
                   {r.symbol}
@@ -361,26 +408,27 @@ function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy:
             </select>
           </label>
           <label>
-            <span className="muted small">Amount ({row.symbol})</span>
+            <span className="muted small">Amount{row ? ` (${row.symbol})` : ""}</span>
             <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
           </label>
         </div>
         <div className="mk-acts">
-          <button className="btn primary" disabled={busy} onClick={() => move("fund")}>
+          <button className="btn primary" disabled={busy || !row || !trusted} onClick={() => move("fund")}>
             Add to desk
           </button>
-          <button className="btn" disabled={busy} onClick={() => move("limit")}>
+          <button className="btn" disabled={busy || !row || !trusted} onClick={() => move("limit")}>
             Set as daily limit
           </button>
-          <button className="btn" disabled={busy} onClick={() => move("withdraw")}>
+          <button className="btn" disabled={busy || !row} onClick={() => move("withdraw")}>
             Withdraw
           </button>
-          {row.holds > 0n && (
+          {row && row.holds > 0n && (
             <button type="button" className="btn" onClick={() => setAmount(formatUnits(row.holds, row.decimals))}>
               Use all it holds
             </button>
           )}
         </div>
+        {!row && <p className="muted small">Couldn't read this token just now. Trying again.</p>}
         {busy && <p className="muted small">Confirm in your wallet, then wait for it to land on {chainName(view.chainId)}. This can take a minute.</p>}
         <Err msg={bad ?? error} />
         {done && <p className="ok">{done}</p>}
@@ -401,12 +449,19 @@ function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy:
         <div className="mk-row">
           <label>
             <span className="muted small">New signer: the wallet your autopilot runs with</span>
-            <input value={signer} onChange={(e) => setSigner(e.target.value)} placeholder="0x…" spellCheck={false} />
+            <input value={signer} onChange={(e) => (setSigner(e.target.value), setAgain(null))} placeholder="0x…" spellCheck={false} />
           </label>
           <button className="btn" disabled={busy || !signer.trim()} onClick={change}>
-            {view.closed ? "Open with this signer" : "Change signer"}
+            {again ? "Yes, use it again" : view.closed ? "Open with this signer" : "Change signer"}
           </button>
         </div>
+        {again && (
+          <p className="err">
+            {short(again)} has signed for this desk before. Every price it sent that hasn't run out can be filled again. If its key leaked, use a
+            new wallet instead.
+          </p>
+        )}
+        {view.closed && <p className="muted small">If you closed it because a key leaked, name a new wallet: an earlier signer's unexpired prices work again with it.</p>}
         {!view.closed && (
           <div className="mk-acts">
             <button
@@ -415,12 +470,12 @@ function Manage({ view, busy, run, done, error, onAdd }: { view: DeskView; busy:
               onClick={() => {
                 if (!sure) return setSure(true);
                 setSure(false);
-                void run({ do: "signer", signer: zeroAddress }, "The desk is closed. No quote of it can be filled any more.");
+                void run({ do: "signer", signer: zeroAddress }, "The desk is closed. None of its quotes can be filled.");
               }}
             >
               {sure ? "Yes, close the desk" : "Close the desk"}
             </button>
-            <span className="muted small">Voids every price it has sent. The funds stay in it, and you can still withdraw them.</span>
+            <span className="muted small">No price can be filled while it's closed. The funds stay in it, and you can still withdraw them.</span>
           </div>
         )}
       </section>
