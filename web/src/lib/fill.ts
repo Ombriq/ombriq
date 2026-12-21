@@ -37,25 +37,25 @@ export interface FirmCheck {
   problem: string | null;
   /** what the seller is left with after the escrow's fee, in the pay token */
   proceeds: bigint | null;
-  /** the wallets behind the desk, its signer first, to name a listed maker; empty when the quote isn't its own */
-  makers: Address[];
+  /** who signed the quote for the desk, to name a listed maker; null when it isn't the desk's signer. Never the desk's
+   *  owner: anyone can make a desk that names somebody else as its owner. */
+  signer: Address | null;
 }
 
 /** What a firm quote is worth right now, for the quotes list. Throws only when the chain can't be read. */
 export async function checkFirm(f: SignedFirm, chainId: number): Promise<FirmCheck> {
   const { escrow } = await deskFor(chainId);
-  if (!escrow) return { ok: false, problem: "trading isn't live on this chain yet", proceeds: null, makers: [] };
+  if (!escrow) return { ok: false, problem: "trading isn't live on this chain yet", proceeds: null, signer: null };
   const real = await verifyDesk(f.desk, escrow, chainId);
-  if (!real.ok) return { ok: false, problem: "this isn't a real maker's desk", proceeds: null, makers: [] };
+  if (!real.ok) return { ok: false, problem: "this isn't a real maker's desk", proceeds: null, signer: null };
   const c = await publicClient(chainId);
-  const [problem, settle, signedBy, signer, owner] = await Promise.all([
+  const [problem, settle, signedBy, signer] = await Promise.all([
     firmProblem(c, f),
     c.readContract({ address: escrow, abi: OtcEscrowAbi, functionName: "quoteSettlement", args: [deskTerms(chainId, f.desk, f.quote, f.desk, zeroAddress)] }).catch(() => null),
     quoteSigner(chainId, f),
     c.readContract({ address: f.desk, abi: MakerDeskAbi, functionName: "signer" }),
-    c.readContract({ address: f.desk, abi: MakerDeskAbi, functionName: "owner" }),
   ]);
-  return { ok: problem === null, problem, proceeds: settle ? settle[2] : null, makers: signedBy && signedBy === signer ? [signer, owner] : [] };
+  return { ok: problem === null, problem, proceeds: settle ? settle[2] : null, signer: signedBy && signedBy === signer ? signer : null };
 }
 
 /** Why a try-out failed, in words. */

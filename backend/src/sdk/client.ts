@@ -34,6 +34,7 @@ import {
   checkMakerDesk,
   fillKeyAddress,
   fillKeyOf,
+  fillReportMessage,
   firmMismatch,
   firmNonce,
   firmProblem,
@@ -706,14 +707,20 @@ export class OtcAgent {
    * Fill a firm quote on something this agent posted: one transaction pays (or hands over the tokens), settles the
    * deal through the escrow and delivers to `to`. If anything is off, nothing happens except the gas.
    * With a key this agent sends it; without one, pass `taker` and send the returned transactions from that wallet.
+   * `amount` and `totalPrice` are the ones that were agreed to, as getOffers gave them: the maker can put a new price in
+   * the same quote at any time, and a worse one or another size is never paid.
    */
-  async fillOffer(a: { bidId: string; offerId: string; to?: string; taker?: string; referrer?: string }) {
+  async fillOffer(a: { bidId: string; offerId: string; amount: string; totalPrice: string; to?: string; taker?: string; referrer?: string }) {
     const b = this.bid(a.bidId);
     const rfq = await this.api<Rfq>("GET", `/rfqs/${a.bidId}`);
     const row = (await this.getOffers(a.bidId)).find((o) => o.offerId === a.offerId);
     if (!row) throw new Error("Answer not found or unreadable for this posting.");
     if (!row.firm) throw new Error("This is an ordinary quote: accept it (otc_accept_offer), then both sides deposit.");
     const f = row._offer as SignedFirm;
+    const [tok, pay] = await Promise.all([this.token(rfq.token, rfq.chainId), this.token(rfq.payToken, rfq.chainId)]);
+    const agreed = parseUnits(a.totalPrice, pay.decimals);
+    if (f.quote.amount !== parseUnits(a.amount, tok.decimals) || (f.quote.deskSells ? f.quote.price > agreed : f.quote.price < agreed))
+      throw new Error(`The quote changed: it is now ${row.amount} for ${row.totalPrice} ${row.payWith}, not ${a.amount} for ${a.totalPrice}. Nothing was paid. Agree to the new price first, then fill again with it.`);
     const left = () => Number(f.quote.deadline) - Math.floor(Date.now() / 1000);
     const { pc, chain } = await this.chain(rfq.chainId);
     const escrow = (await this.desk(rfq.chainId)).escrow;
@@ -768,11 +775,13 @@ export class OtcAgent {
   /** Tell the server which transaction filled a quote (either side may); it reads the deal from the chain. */
   async reportFill(a: { rfqId: string; offerId: string; txHash: Hex }): Promise<boolean> {
     const s = this.loadState();
-    const token = s.offers[a.offerId]?.quoteToken ?? s.bids[a.rfqId]?.manageToken;
+    const token = s.bids[a.rfqId]?.manageToken ?? s.offers[a.offerId]?.quoteToken;
     if (!token) return false;
+    // a maker proves the filled quote was its own with the key that signed it
+    const sig = !s.bids[a.rfqId] && this.opts.privateKey ? await privateKeyToAccount(this.opts.privateKey).signMessage({ message: fillReportMessage(a.rfqId, a.offerId, a.txHash) }) : undefined;
     for (let i = 0; i < 3; i++) {
       try {
-        await this.api("POST", `/rfqs/${a.rfqId}/filled`, { quoteId: a.offerId, txHash: a.txHash }, token);
+        await this.api("POST", `/rfqs/${a.rfqId}/filled`, { quoteId: a.offerId, txHash: a.txHash, sig }, token);
         return true;
       } catch {
         await new Promise((r) => setTimeout(r, 1500 * i));
@@ -999,7 +1008,7 @@ export class OtcAgent {
       quoteToken = this.offer(offerId).quoteToken;
       await this.api("POST", `/quotes/${offerId}/refresh`, body, quoteToken);
     } else {
-      const res = await this.api<{ quoteId: string; quoteToken: string }>("POST", `/rfqs/${a.bidId}/quotes`, body);
+      const res = await this.api<{ quoteId: string; quoteToken: string }>("POST", `/rfqs/${a.bidId}/quotes`, { ...body, firm: true });
       offerId = res.quoteId;
       quoteToken = res.quoteToken;
     }
@@ -1175,8 +1184,13 @@ export class OtcAgent {
       );
       if (q.status !== "accepted" || !q.terms || !q.dealId) return { role, pending: q.status };
       const terms = termsFromJson(q.terms);
-      // a filled firm quote: the deal settled in one transaction, on terms this desk signed
-      if ("firm" in rec.offer) return { role, dealId: q.dealId, terms, ghostKey: undefined, escrow: q.escrow, chainId: q.chainId };
+      // A filled firm quote settled in one transaction, with the desk on both sides. Any other terms were written by
+      // someone else and never signed here.
+      if ("firm" in rec.offer) {
+        const f = parseFirm(rec.offer.firm);
+        if (!f || terms.buyer !== f.desk || terms.seller !== f.desk || computeDealId(terms) !== q.dealId) throw new Error("These terms aren't a fill of the firm quote this agent sent. Do not deposit.");
+        return { role, dealId: q.dealId, terms, ghostKey: undefined, escrow: q.escrow, chainId: q.chainId, firm: true as const };
+      }
       // The other side wrote these terms. Refuse to proceed if they differ from what we sent.
       const sent = rec.offer as Partial<Offer & BuyerBid>;
       const bad =
@@ -1269,6 +1283,8 @@ export class OtcAgent {
   private async depositInner(ref: { bidId?: string; offerId?: string }) {
     const d = await this.deal(ref);
     if (!("dealId" in d) || !d.dealId) throw new Error(`The offer is ${d.pending}; nothing to deposit yet.`);
+    // the desk's inventory pays for a firm quote, in the fill itself: there is never anything to deposit from a wallet
+    if ("firm" in d) return { done: true, message: "A firm quote settles in the transaction that fills it; there is nothing to deposit." };
     const escrow = d.escrow ?? (await this.escrow(d.chainId));
     const { pc } = await this.chain(d.chainId);
     // nothing is signed or approved for a contract that isn't Ombriq's escrow (checked on chain, here)

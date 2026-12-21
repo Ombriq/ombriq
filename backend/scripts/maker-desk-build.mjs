@@ -12,7 +12,11 @@ import { fingerprintOf } from "./escrow-fingerprint.mjs";
 
 export function makerDeskFingerprint(artifact) {
   const init = artifact.bytecode.object.toLowerCase();
-  return { ...fingerprintOf(artifact), creationLength: (init.length - 2) / 2, creationHash: keccak256(init) };
+  // where each immutable sits in the code. Their ids follow the order they are declared in: escrow, then owner
+  const refs = Object.entries(artifact.deployedBytecode.immutableReferences).sort((a, b) => Number(a[0]) - Number(b[0]));
+  if (refs.length !== 2) throw new Error("MakerDesk should have two immutables: escrow and owner");
+  const [escrow, owner] = refs.map(([, at]) => at.map((r) => r.start).sort((a, b) => a - b));
+  return { ...fingerprintOf(artifact), slots: { escrow, owner }, creationLength: (init.length - 2) / 2, creationHash: keccak256(init) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

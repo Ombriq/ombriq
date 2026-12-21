@@ -18,6 +18,7 @@ import {
   hashTypedData,
   isAddress,
   keccak256,
+  pad,
   parseAbi,
   parseSignature,
   recoverAddress,
@@ -129,6 +130,12 @@ export function deskTerms(chainId: number, desk: Address, q: FirmQuote, to: Addr
 export const firmNonce = (chainId: number, desk: Address, rfqId: string): Hex =>
   keccak256(encodeAbiParameters([{ type: "string" }, { type: "uint256" }, { type: "address" }, { type: "string" }], ["ombriq firm quote v1", BigInt(chainId), desk, rfqId]));
 
+/**
+ * What a maker signs, with its desk's signer key, to report a fill of its own quote: only the signer of the quote that
+ * was filled can say which of the request's quotes that was.
+ */
+export const fillReportMessage = (rfqId: string, quoteId: string, txHash: string) => `Ombriq fill\nRequest: ${rfqId}\nQuote: ${quoteId}\nTransaction: ${txHash.toLowerCase()}`;
+
 // ─────────────────────────── inside the encrypted quote ───────────────────────────
 
 export const firmToJson = (f: SignedFirm) => ({
@@ -197,7 +204,7 @@ export function firmMismatch(f: SignedFirm, r: FirmRequest): string | null {
 
 // ─────────────────────────── the desk contract ───────────────────────────
 
-type Reader = Pick<PublicClient, "getCode" | "readContract">;
+type Reader = Pick<PublicClient, "getCode">;
 
 export interface MakerDeskCheck {
   address: Address;
@@ -209,14 +216,19 @@ export interface MakerDeskCheck {
  * Is the contract at `address` a MakerDesk running exactly the published code, on this desk's escrow? A taker sends
  * it a payment or an allowance, so this passes before anything is signed for it. Read through the chain's public
  * nodes on mainnet (escrow-check.ts checkReader).
+ *
+ * The compiler writes an immutable into the code at every place that uses it, and the hash skips those places. So
+ * each one is read here: code made by hand could name Ombriq's escrow in the getter and pay another one.
  */
 export async function checkMakerDesk(client: Reader, address: Address, escrow: Address): Promise<MakerDeskCheck> {
   const a = getAddress(address);
   const code = await client.getCode({ address: a });
   if (!code || code === "0x") return { address: a, ok: false, problem: "there is no contract at this address" };
   if (maskedCodeHash(code, MAKER_DESK_FINGERPRINT) !== MAKER_DESK_FINGERPRINT.maskedCodeHash) return { address: a, ok: false, problem: "its code isn't the published MakerDesk" };
-  const on = await client.readContract({ address: a, abi: MakerDeskAbi, functionName: "escrow" });
-  if (getAddress(on) !== getAddress(escrow)) return { address: a, ok: false, problem: `it settles on another escrow (${on})` };
+  const word = (at: number) => slice(code, at, at + 32);
+  const { escrow: escrows, owner: owners } = MAKER_DESK_FINGERPRINT.slots;
+  if (escrows.some((at) => word(at) !== pad(getAddress(escrow).toLowerCase() as Hex))) return { address: a, ok: false, problem: "it settles on another escrow" };
+  if (owners.some((at) => word(at) !== word(owners[0]))) return { address: a, ok: false, problem: "its code names more than one owner" };
   return { address: a, ok: true, problem: null };
 }
 

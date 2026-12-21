@@ -143,6 +143,8 @@ export function createMcpServer(agent: OtcAgent) {
       inputSchema: {
         bidId: z.string(),
         offerId: z.string(),
+        amount: z.string().describe("The amount the user agreed to, as otc_get_offers gave it"),
+        totalPrice: z.string().describe("The totalPrice the user agreed to, as otc_get_offers gave it. If the maker's price is worse by now nothing is sent"),
         to: z.string().optional().describe("Where the bought tokens (or the sale's payment) go; default the paying wallet"),
         taker: z.string().optional().describe("The wallet that will send the fill, if this agent has no wallet key"),
         referrer: z.string().optional().describe("Partner address that earns half the fee"),

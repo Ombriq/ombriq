@@ -50,6 +50,23 @@ export const MAKER_DESK_FINGERPRINT = {
       32
     ]
   ],
+  "slots": {
+    "escrow": [
+      921,
+      6314,
+      6435,
+      6604,
+      6731,
+      6843
+    ],
+    "owner": [
+      727,
+      1614,
+      2023,
+      2497,
+      3151
+    ]
+  },
   "creationLength": 9544,
   "creationHash": "0xe4ed8a9b56b57da61520f166763e0929302d51115442f88835cf1298abf363ea"
 } as const;

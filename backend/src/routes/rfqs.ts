@@ -1,8 +1,9 @@
 /** Postings (bids and sell listings), their encrypted quotes, accepting one, the deals, and settlement reports. */
 import type { Hono } from "hono";
-import { getAddress, isAddress, type Hex } from "viem";
+import { getAddress, isAddress, recoverMessageAddress, type Hex } from "viem";
 import { z } from "zod";
 import type { QuoteRow, RfqRow } from "../db.ts";
+import { fillReportMessage } from "../firm.ts";
 import type { DealReceipt } from "../receipt.ts";
 import { hashToken, isB64, newId, newToken, tokenMatches } from "../secrets.ts";
 import { dealId, termsToJson, TermsSchema } from "../terms.ts";
@@ -198,6 +199,9 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     nonce: z.string().refine((s) => isB64(s, 24), "must be a base64 24-byte nonce"),
     ciphertext: z.string().max(MAX_CIPHERTEXT_B64).refine((s) => isB64(s), "must be base64"),
   });
+  // A firm quote (firm.ts) says so in the open. Only those can be refreshed, and none of those can be accepted: what a
+  // poster accepts is always exactly what they read.
+  const NewQuote = CreateQuote.extend({ firm: z.boolean().optional() });
 
   /**
    * The seller encrypts their offer to the buyer's public key (nacl.box) in the browser.
@@ -209,25 +213,26 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     if (r.private && !roomPass(c)) return roomGate(c);
     if (r.status !== "open" || r.expires_at <= now()) return c.json({ error: "rfq is closed" }, 409);
     if (quoteCount(r.id) >= MAX_QUOTES_PER_RFQ) return c.json({ error: "too many quotes on this rfq" }, 409);
-    const body = CreateQuote.parse(await c.req.json());
+    const body = NewQuote.parse(await c.req.json());
     const id = newId();
     const quoteToken = newToken();
     db.prepare(
-      `INSERT INTO quotes (id, rfq_id, quote_hash, seller_enc_pubkey, nonce, ciphertext, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, r.id, hashToken(quoteToken), body.sellerEncPubKey, body.nonce, body.ciphertext, now());
+      `INSERT INTO quotes (id, rfq_id, quote_hash, seller_enc_pubkey, nonce, ciphertext, created_at, firm)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, r.id, hashToken(quoteToken), body.sellerEncPubKey, body.nonce, body.ciphertext, now(), body.firm ? 1 : 0);
     activity.add({ kind: "answered", ref: id, rfqId: r.id, side: r.side, token: r.token, payToken: r.pay_token, amount: r.amount, sizeUsd: r.size_usd, at: now() });
     return c.json({ quoteId: id, quoteToken }, 201);
   });
 
   /**
-   * A maker puts a newer price in the place of its own quote, while the request is open. Firm quotes last minutes, so
+   * A maker puts a newer price in the place of its own firm quote, while the request is open. Firm quotes last minutes, so
    * the autopilot keeps them fresh this way instead of filling the request with old ones.
    */
   app.post("/quotes/:id/refresh", async (c) => {
     const q = db.prepare("SELECT * FROM quotes WHERE id = ?").get(c.req.param("id")) as unknown as QuoteRow | undefined;
     if (!q) return c.json({ error: "not found" }, 404);
     if (!tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
+    if (!q.firm) return c.json({ error: "only a firm quote can be refreshed" }, 409);
     const r = rfq(q.rfq_id)!;
     if (q.status !== "pending") return c.json({ error: `that answer is already ${q.status}` }, 409);
     if (r.status !== "open" || r.expires_at <= now()) return c.json({ error: "rfq is closed" }, 409);
@@ -270,6 +275,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
       | undefined;
     if (!q) return c.json({ error: "quote not found" }, 404);
     if (q.status !== "pending") return c.json({ error: `that answer is already ${q.status}` }, 409);
+    if (q.firm) return c.json({ error: "a firm quote is filled in one transaction, not accepted" }, 409);
     const partial = !!r.partial;
     const fills = fillsOf(r);
     // the deal settles on the posting's own desk: its escrow, its chain
@@ -427,12 +433,14 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     return c.json({ ok: true, txHash: tx.toLowerCase() });
   });
 
-  const Filled = z.object({ quoteId: z.string().min(1), txHash: z.string().refine(isHash, "invalid transaction hash") });
+  const Filled = z.object({ quoteId: z.string().min(1), txHash: z.string().refine(isHash, "invalid transaction hash"), sig: z.string().regex(/^0x[0-9a-fA-F]{130}$/).optional() });
 
   /**
    * A firm quote was filled (firm.ts): the poster's page or the maker's autopilot reports the transaction, and the
    * server reads the deal from the chain. The desk took that fill only with a signature of this request's fill key,
-   * so it is this request's, whatever its status here says by now: a fill that happened is always recorded.
+   * so it is this request's, whatever its status here says by now: a fill that happened is always recorded. The maker
+   * also signs which quote it was (fillReportMessage) with the key that signed the filled one, so nobody else who
+   * quoted this request can claim the fill.
    */
   app.post("/rfqs/:id/filled", async (c) => {
     const r = rfq(c.req.param("id"));
@@ -440,7 +448,8 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     const body = Filled.parse(await c.req.json());
     const q = db.prepare("SELECT * FROM quotes WHERE id = ? AND rfq_id = ?").get(body.quoteId, r.id) as unknown as QuoteRow | undefined;
     if (!q) return c.json({ error: "quote not found" }, 404);
-    if (!tokenMatches(bearer(c), r.manage_hash) && !tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
+    const byPoster = tokenMatches(bearer(c), r.manage_hash);
+    if (!byPoster && !tokenMatches(bearer(c), q.quote_hash)) return c.json({ error: "unauthorized" }, 401);
     const desk = deskOf(r);
     let rec: DealReceipt;
     try {
@@ -451,6 +460,10 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     if (!rec.fill || !r.fill_key || rec.fill.takerKey !== getAddress(r.fill_key)) return c.json({ error: "that transaction didn't fill a quote of this request" }, 400);
     if (getAddress(rec.terms.token) !== r.token || getAddress(rec.terms.payToken) !== r.pay_token || rec.fill.deskSells !== (r.side === "buy"))
       return c.json({ error: "that fill traded something else than this request" }, 400);
+    if (!byPoster) {
+      const by = body.sig ? await recoverMessageAddress({ message: fillReportMessage(r.id, q.id, body.txHash), signature: body.sig as Hex }).catch(() => null) : null;
+      if (!by || by !== rec.fill.signer) return c.json({ error: "only the maker whose quote was filled can report it: sign the report with that desk's signer key" }, 403);
+    }
 
     const tx = body.txHash.toLowerCase();
     const id = rec.dealId;
@@ -464,7 +477,7 @@ export function rfqRoutes(app: Hono, x: Ctx) {
     const complete = !r.partial || (r.amount !== null && fills.sum + BigInt(rec.terms.amount) >= BigInt(r.amount));
     db.exec("BEGIN");
     try {
-      db.prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ?, settle_tx = ? WHERE id = ?").run(id, termsJson, desk.escrow, tx, q.id);
+      db.prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ?, escrow = ?, settle_tx = ?, fill_signer = ? WHERE id = ?").run(id, termsJson, desk.escrow, tx, rec.fill.signer ?? null, q.id);
       if (first) db.prepare("UPDATE rfqs SET accepted_quote_id = ?, deal_id = ?, terms_json = ?, escrow = ?, settle_tx = ? WHERE id = ?").run(q.id, id, termsJson, desk.escrow, tx, r.id);
       if (complete) {
         db.prepare("UPDATE rfqs SET status = 'accepted' WHERE id = ?").run(r.id);

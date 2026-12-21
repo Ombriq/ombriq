@@ -1,7 +1,7 @@
 import { decodeEventLog, decodeFunctionData, getAddress, type Address, type Hex, type PublicClient } from "viem";
 import { MakerDeskAbi } from "./abi/MakerDesk.ts";
 import { OtcEscrowAbi } from "./abi/OtcEscrow.ts";
-import { checkMakerDesk, deskTerms, type FirmQuote } from "./firm.ts";
+import { checkMakerDesk, deskTerms, quoteSigner, type FirmQuote } from "./firm.ts";
 import { dealId, termsToJson, type Terms } from "./terms.ts";
 
 /**
@@ -16,7 +16,7 @@ export interface DealReceipt {
   /** which deposit completed the deal, or "fill" when a firm quote was filled in one transaction */
   settledBy: "depositPayment" | "depositTokens" | "depositTokensFor" | "fill";
   /** a filled firm quote: the maker's desk was both sides of the escrow deal, so these are the real ones */
-  fill?: { desk: Address; taker: Address; to: Address; deskSells: boolean; takerKey: Address };
+  fill?: { desk: Address; taker: Address; to: Address; deskSells: boolean; takerKey: Address; /** who signed the quote for the desk */ signer?: Address };
   terms: ReturnType<typeof termsToJson>;
   protocolFee: string;
   referrerFee: string;
@@ -100,5 +100,12 @@ export async function readReceipt(client: PublicClient, escrows: Address | Addre
     }
   }
   const block = await client.getBlock({ blockNumber: receipt.blockNumber });
-  return parseReceipt({ escrow, txHash, tx, receipt, timestamp: Number(block.timestamp), deskOn });
+  const r = parseReceipt({ escrow, txHash, tx, receipt, timestamp: Number(block.timestamp), deskOn });
+  if (r.fill && deskOn) {
+    // the desk took the quote only with its signer's signature, so whoever that recovers to stood behind it
+    const [quote, sig] = decodeFunctionData({ abi: MakerDeskAbi, data: tx.input }).args as unknown as [FirmQuote, Hex];
+    const signer = await quoteSigner(deskOn, { desk: r.fill.desk, quote, sig });
+    if (signer) r.fill.signer = signer;
+  }
+  return r;
 }

@@ -142,7 +142,7 @@ export const openapi = {
       post: {
         summary: "Send an encrypted quote",
         parameters: [idParam],
-        requestBody: body({ $ref: "#/components/schemas/SealedQuote" }),
+        requestBody: body({ allOf: [{ $ref: "#/components/schemas/SealedQuote" }, { type: "object", properties: { firm: { type: "boolean", description: "A firm quote, backed by a MakerDesk: it can be refreshed and is filled, never accepted" } } }] }),
         responses: {
           201: ok("Created. quoteToken is shown once.", { type: "object", properties: { quoteId: { type: "string" }, quoteToken: { type: "string" } } }),
           409: err("Bid closed or full"),
@@ -189,11 +189,11 @@ export const openapi = {
     },
     "/quotes/{id}/refresh": {
       post: {
-        summary: "Put a newer encrypted quote in the place of your own pending one, while the request is open (how firm quotes are kept fresh)",
+        summary: "Put a newer price in the place of your own pending firm quote (posted with firm: true), while the request is open. An ordinary quote never changes",
         security: bearer,
         parameters: [idParam],
         requestBody: body({ $ref: "#/components/schemas/SealedQuote" }),
-        responses: { 200: ok("Replaced", { type: "object" }), 401: err("Wrong token"), 404: err("Not found"), 409: err("Request closed, or the quote is no longer pending") },
+        responses: { 200: ok("Replaced", { type: "object" }), 401: err("Wrong token"), 404: err("Not found"), 409: err("Request closed, the quote is no longer pending, or it isn't firm") },
       },
     },
     "/rfqs/{id}/filled": {
@@ -201,11 +201,12 @@ export const openapi = {
         summary: "Report the transaction that filled a firm quote. Send the request's manageToken or that quote's quoteToken. Verified on-chain (a real MakerDesk, this request's fill key, the same pair and side) before it's recorded; reporting it twice is harmless",
         security: bearer,
         parameters: [idParam],
-        requestBody: body({ type: "object", required: ["quoteId", "txHash"], properties: { quoteId: { type: "string" }, txHash: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" } } }),
+        requestBody: body({ type: "object", required: ["quoteId", "txHash"], properties: { quoteId: { type: "string" }, txHash: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" }, sig: { type: "string", description: "Required with a quoteToken: personal_sign of `Ombriq fill\nRequest: {id}\nQuote: {quoteId}\nTransaction: {txHash, lower case}` by the key that signed the filled quote" } } }),
         responses: {
           200: ok("Recorded", { type: "object", properties: { ok: { type: "boolean" }, dealId: { type: "string" }, txHash: { type: "string" }, quoteId: { type: "string" } } }),
           400: err("Not a fill of this request"),
           401: err("Wrong token"),
+          403: err("Not signed by the maker whose quote was filled"),
           404: err("Not found"),
           409: err("That quote already has another deal"),
         },

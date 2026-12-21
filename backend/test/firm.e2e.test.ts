@@ -37,7 +37,7 @@ import { createApp } from "../src/app.ts";
 import { clients, directPoster } from "../src/chain.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { checkMakerDesk, deskTerms, fillKeyAddress, firmMismatch, isMakerDeskCreation, parseFirm, quoteDigest, type SignedFirm } from "../src/firm.ts";
+import { checkMakerDesk, deskTerms, fillKeyAddress, fillReportMessage, firmMismatch, isMakerDeskCreation, parseFirm, quoteDigest, type SignedFirm } from "../src/firm.ts";
 import { MAKER_DESK_BYTECODE } from "../src/maker-desk-bytecode.ts";
 import { MAKER_DESK_FINGERPRINT } from "../src/maker-desk-fingerprint.ts";
 import { readReceipt } from "../src/receipt.ts";
@@ -45,7 +45,7 @@ import { createRelayer } from "../src/relayer.ts";
 import { createRpcProxy, upstreamRpc } from "../src/rpcproxy.ts";
 import { Autopilot, validateConfig, type AutopilotConfig, type Ledger, type LedgerData } from "../src/sdk/autopilot.ts";
 import { MemoryStore, OtcAgent } from "../src/sdk/client.ts";
-import { dealId } from "../src/terms.ts";
+import { dealId, termsFromJson } from "../src/terms.ts";
 
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const PORT = 8553;
@@ -88,6 +88,7 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
   let anvil: ChildProcess | undefined;
   let http_: ServerType | undefined;
   let apiUrl = "";
+  const db = openDb(":memory:");
   let kntq: Address, stock: Address, escrow: Address, desk: Address;
   let usd = 200;
   const pc = createPublicClient({ chain: foundry, transport: http(RPC), pollingInterval: 50 }) as unknown as PublicClient;
@@ -129,7 +130,10 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
 
   type Row = { offerId: string; firm: boolean; totalPrice: string; amount: string; verified: boolean; problem: string | null; secondsLeft: number; hasFunds: boolean; _offer: SignedFirm };
   const offers = async (bidId: string) => (await agent("poster").getOffers(bidId)) as unknown as Row[];
-  const fill = async (bidId: string, offerId: string, to?: string) => (await agent("poster").fillOffer({ bidId, offerId, to })) as { txHash: Hex; reported: boolean };
+  const fill = async (bidId: string, offerId: string, to?: string, agreed?: { amount: string; totalPrice: string }) => {
+    const { amount, totalPrice } = agreed ?? (await offers(bidId)).find((o) => o.offerId === offerId)!;
+    return (await agent("poster").fillOffer({ bidId, offerId, amount, totalPrice, to })) as { txHash: Hex; reported: boolean };
+  };
 
   before(async () => {
     anvil = spawn("anvil", ["--port", String(PORT), "--silent"], { stdio: "ignore" });
@@ -164,7 +168,7 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
 
     const cfg = loadConfig({ CHAIN_ID: String(foundry.id), RPC_URL: RPC, ESCROW_ADDRESS: escrow, KNTQ_ADDRESS: kntq });
     const rpc = createRpcProxy({ chainId: foundry.id, upstream: upstreamRpc(RPC), client: pc, escrow, post: directPoster(pc) });
-    const app = createApp({ cfg, db: openDb(":memory:"), relayer: createRelayer(cfg, clients(cfg)), readPrice: async () => Promise.reject(new Error("n/a")), readReceipt: (tx) => readReceipt(pc, escrow, tx), rpc });
+    const app = createApp({ cfg, db, relayer: createRelayer(cfg, clients(cfg)), readPrice: async () => Promise.reject(new Error("n/a")), readReceipt: (tx) => readReceipt(pc, escrow, tx), rpc });
     await new Promise<void>((resolve) => {
       http_ = serve({ fetch: app.fetch, port: 0 }, (info: AddressInfo) => {
         apiUrl = `http://127.0.0.1:${info.port}`;
@@ -285,7 +289,11 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
     assert.deepEqual(rows.map((x) => [x.offerId, x.totalPrice]), [[old.offerId, "2121"]], "in the place of the old one");
     usd = 200;
 
-    await fill(bid.bidId, old.offerId);
+    // the price the poster agreed to is gone: a worse one isn't paid behind their back, and neither is another size
+    await assert.rejects(fill(bid.bidId, old.offerId, undefined, old), /The quote changed: it is now 10 for 2121 KNTQ, not 10 for 2020/);
+    await assert.rejects(fill(bid.bidId, old.offerId, undefined, { amount: "9", totalPrice: "2121" }), /The quote changed/);
+    // a price at least as good as the agreed one is
+    await fill(bid.bidId, old.offerId, undefined, { amount: "10", totalPrice: "2200" });
     // the old price is still inside its time, but the request had its fill
     const q = old._offer;
     assert.equal(await pc.readContract({ address: desk, abi: MakerDeskAbi, functionName: "used", args: [q.quote.nonce] }), true);
@@ -322,7 +330,7 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
     const [o] = await offers(bid.bidId);
     // the poster's transactions as an agent without the wallet key gets them: what is public while a fill is pending
     const keyless = new OtcAgent({ apiUrl, rpcUrl: `${apiUrl}/rpc`, store: storeOf("poster") });
-    const u = (await keyless.fillOffer({ bidId: bid.bidId, offerId: o.offerId, taker: addr("poster") })) as unknown as { signed: boolean; transactions: { to: Address; data: Hex }[] };
+    const u = (await keyless.fillOffer({ bidId: bid.bidId, offerId: o.offerId, amount: o.amount, totalPrice: o.totalPrice, taker: addr("poster") })) as unknown as { signed: boolean; transactions: { to: Address; data: Hex }[] };
     assert.equal(u.signed, false);
     assert.equal(u.transactions.length, 2, "approve, then fill");
     const { args } = decodeFunctionData({ abi: MakerDeskAbi, data: u.transactions[1].data }) as unknown as { args: [SignedFirm["quote"], Hex, { to: Address; referrer: Address; keySig: Hex }] };
@@ -352,6 +360,37 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
     r = await report(a.bidId, oa.offerId, txHash);
     assert.equal(r.status, 200);
     assert.equal((await get<{ filled: number }>(`/rfqs/${a.bidId}`)).filled, 1);
+    // another maker who quoted the same request can't claim the fill for its own quote; the one whose quote it was can
+    const c1 = await buy("2");
+    await pilot({ only: [c1.bidId] }).tick();
+    const mine = (await offers(c1.bidId))[0];
+    const quoteBody = { sellerEncPubKey: btoa("k".repeat(32)), nonce: btoa("n".repeat(24)), ciphertext: btoa("x") };
+    const theirs = (await (await post(`/rfqs/${c1.bidId}/quotes`, quoteBody)).json()) as { quoteId: string; quoteToken: string };
+    const taken = await agent("poster").fillOffer({ bidId: c1.bidId, offerId: mine.offerId, amount: mine.amount, totalPrice: mine.totalPrice, taker: addr("poster") });
+    const tx1 = (taken as { txHash: Hex }).txHash;
+    db.prepare("UPDATE quotes SET status = 'pending', deal_id = NULL, fill_signer = NULL WHERE rfq_id = ?").run(c1.bidId); // as if the poster never reported it
+    const claim = async (quoteId: string, token: string, key: Hex) =>
+      post(`/rfqs/${c1.bidId}/filled`, { quoteId, txHash: tx1, sig: await privateKeyToAccount(key).signMessage({ message: fillReportMessage(c1.bidId, quoteId, tx1) }) }, token);
+    assert.equal((await claim(theirs.quoteId, theirs.quoteToken, KEYS.thief)).status, 403);
+    assert.equal((await post(`/rfqs/${c1.bidId}/filled`, { quoteId: theirs.quoteId, txHash: tx1 }, theirs.quoteToken)).status, 403);
+    assert.equal((await claim(mine.offerId, storeOf("maker").load().offers[mine.offerId].quoteToken, KEYS.maker)).status, 200);
+    const row = db.prepare("SELECT fill_signer, settle_tx FROM quotes WHERE id = ?").get(mine.offerId) as { fill_signer: string; settle_tx: string };
+    assert.deepEqual([row.fill_signer, row.settle_tx], [addr("maker"), tx1]);
+
+    // an ordinary quote never changes once sent, and a firm one is never accepted: what is accepted is what was read
+    const d = await buy("2");
+    const plain = (await (await post(`/rfqs/${d.bidId}/quotes`, quoteBody)).json()) as { quoteId: string; quoteToken: string };
+    assert.equal((await post(`/quotes/${plain.quoteId}/refresh`, quoteBody, plain.quoteToken)).status, 409);
+    const dealTerms = { buyer: addr("poster"), seller: addr("maker"), token: stock, amount: e18(2).toString(), payToken: kntq, price: "1000", sellerPayout: addr("maker"), referrer: zeroAddress, relayerFee: "0", deadline: String(Math.floor(Date.now() / 1000) + 3600), salt: toHex(5n, { size: 32 }) };
+    r = await post(`/rfqs/${b.bidId}/accept`, { quoteId: ob.offerId, terms: dealTerms }, manageToken(b.bidId));
+    assert.equal(r.status, 409);
+    assert.match(((await r.json()) as { error: string }).error, /filled in one transaction, not accepted/);
+    // and if a server said otherwise, the maker's agent would neither believe those terms nor deposit into them
+    db.prepare("UPDATE quotes SET status = 'accepted', deal_id = ?, terms_json = ? WHERE id = ?").run(dealId(termsFromJson(dealTerms)), JSON.stringify(dealTerms), ob.offerId);
+    await assert.rejects(agent("maker").deposit({ offerId: ob.offerId }), /aren't a fill of the firm quote/);
+    db.prepare("UPDATE quotes SET status = 'pending', deal_id = NULL, terms_json = NULL WHERE id = ?").run(ob.offerId);
+    assert.match(((await agent("maker").deposit({ offerId: oa.offerId })) as { message: string }).message, /nothing to deposit/);
+
     // only the maker's own token refreshes a quote
     const body = { sellerEncPubKey: btoa("k".repeat(32)), nonce: btoa("n".repeat(24)), ciphertext: btoa("x") };
     assert.equal((await post(`/quotes/${ob.offerId}/refresh`, body, manageToken(b.bidId))).status, 401);
@@ -409,6 +448,25 @@ describe("firm quotes on a real escrow", { skip: !canRun && "anvil or forge buil
     // a real desk is carried
     const ok = await approve(desk);
     assert.ok(ok.result, JSON.stringify(ok));
+  });
+
+  it("a desk whose code names Ombriq's escrow in one place and another in the next is not a desk", async () => {
+    const code = (await pc.getCode({ address: desk }))!;
+    const { escrow: escrows, owner: owners } = MAKER_DESK_FINGERPRINT.slots;
+    assert.deepEqual([...escrows, ...owners].sort((a, b) => a - b), MAKER_DESK_FINGERPRINT.immutables.map(([at]) => at), "every slot is looked at");
+    const patched = (at: number, a: Address) => (code.slice(0, 2 + at * 2) + a.slice(2).toLowerCase().padStart(64, "0") + code.slice(2 + at * 2 + 64)) as Hex;
+    const check = (c: Hex) => checkMakerDesk({ getCode: async () => c } as never, desk, escrow);
+    assert.equal((await check(code)).ok, true);
+    for (const at of [...escrows, ...owners]) assert.equal((await check(patched(at, addr("thief")))).ok, false, `slot ${at}`);
+    // on a chain: at least one such contract still answers escrow() with Ombriq's
+    const at = getAddress(toHex(0xdead01n, { size: 20 }));
+    let fooled = 0;
+    for (const slot of escrows) {
+      await pc.request({ method: "anvil_setCode", params: [at, patched(slot, addr("thief"))] } as never);
+      if ((await pc.readContract({ address: at, abi: MakerDeskAbi, functionName: "escrow" })) === escrow) fooled++;
+      assert.equal((await checkMakerDesk(pc, at, escrow)).ok, false);
+    }
+    assert.ok(fooled > 0);
   });
 
   it("the client builds the contract's own terms and digests, and drops a quote that isn't for the request", async () => {

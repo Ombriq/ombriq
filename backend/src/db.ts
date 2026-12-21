@@ -56,6 +56,10 @@ export interface QuoteRow {
   escrow?: string | null;
   /** a locked deal's schedule, beneficiary and nonce (locked.ts DealLock), as JSON */
   lock_json?: string | null;
+  /** posted as a firm quote (firm.ts): it can be refreshed, and is filled instead of accepted */
+  firm?: number;
+  /** who signed the firm quote that was filled, recovered from the fill itself */
+  fill_signer?: string | null;
 }
 
 export function openDb(path: string): DatabaseSync {
@@ -113,7 +117,8 @@ export function openDb(path: string): DatabaseSync {
   // firm quotes (firm.ts); a request without a fill key only gets ordinary quotes
   if (!cols.some((c) => c.name === "fill_key")) db.exec("ALTER TABLE rfqs ADD COLUMN fill_key TEXT");
   const qcols = db.prepare("PRAGMA table_info(quotes)").all() as { name: string }[];
-  for (const col of ["deal_id", "terms_json", "settle_tx", "escrow", "lock_json"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
+  for (const col of ["deal_id", "terms_json", "settle_tx", "escrow", "lock_json", "fill_signer"]) if (!qcols.some((c) => c.name === col)) db.exec(`ALTER TABLE quotes ADD COLUMN ${col} TEXT`);
+  if (!qcols.some((c) => c.name === "firm")) db.exec("ALTER TABLE quotes ADD COLUMN firm INTEGER NOT NULL DEFAULT 0");
   // receipts, settlement reports and stats look deals up by id
   db.exec(`
     CREATE INDEX IF NOT EXISTS quotes_deal ON quotes(lower(deal_id));

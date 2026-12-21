@@ -40,8 +40,6 @@ export interface DealRef {
   dealId: string;
   escrow: string | null;
   answerer: string;
-  /** filled from a maker's desk (firm.ts): the answerer is the desk contract, and its owner and signer get the credit */
-  desk?: boolean;
   deadline: number;
   settleTx: string | null;
 }
@@ -101,16 +99,16 @@ export function openMakers(db: DatabaseSync) {
 export function answeredDeals(db: DatabaseSync): DealRef[] {
   const rows = db
     .prepare(
-      `SELECT q.deal_id AS deal_id, q.terms_json AS terms_json, q.settle_tx AS settle_tx, COALESCE(q.escrow, r.escrow) AS escrow, r.side AS side
+      `SELECT q.deal_id AS deal_id, q.terms_json AS terms_json, q.settle_tx AS settle_tx, q.fill_signer AS fill_signer, COALESCE(q.escrow, r.escrow) AS escrow, r.side AS side
          FROM quotes q JOIN rfqs r ON r.id = q.rfq_id
         WHERE q.status = 'accepted' AND q.deal_id IS NOT NULL AND q.terms_json IS NOT NULL
        UNION
-       SELECT r.deal_id, r.terms_json, r.settle_tx, r.escrow, r.side
+       SELECT r.deal_id, r.terms_json, r.settle_tx, NULL, r.escrow, r.side
          FROM rfqs r
         WHERE r.deal_id IS NOT NULL AND r.terms_json IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = r.id AND q.deal_id = r.deal_id AND q.terms_json IS NOT NULL)`,
     )
-    .all() as unknown as { deal_id: string; terms_json: string; settle_tx: string | null; escrow: string | null; side: string }[];
+    .all() as unknown as { deal_id: string; terms_json: string; settle_tx: string | null; fill_signer: string | null; escrow: string | null; side: string }[];
   const seen = new Set<string>();
   const out: DealRef[] = [];
   for (const r of rows) {
@@ -120,10 +118,11 @@ export function answeredDeals(db: DatabaseSync): DealRef[] {
     try {
       const t = JSON.parse(r.terms_json) as { buyer: string; seller: string; deadline: string };
       // A maker's desk is both sides of its escrow deals, and those exist only once settled. Terms that name one
-      // without a verified settlement are somebody's claim, not the maker's answer.
+      // without a verified settlement are somebody's claim, not the maker's answer. The credit goes to the wallet that
+      // signed the filled quote: a desk's owner can be set to anybody's address.
       const desk = t.buyer.toLowerCase() === t.seller.toLowerCase();
-      if (desk && !r.settle_tx) continue;
-      out.push({ dealId: id, escrow: r.escrow, answerer: (r.side === "sell" ? t.buyer : t.seller).toLowerCase(), deadline: Number(t.deadline), settleTx: r.settle_tx, ...(desk && { desk }) });
+      if (desk && !(r.settle_tx && r.fill_signer)) continue;
+      out.push({ dealId: id, escrow: r.escrow, answerer: (desk ? r.fill_signer! : r.side === "sell" ? t.buyer : t.seller).toLowerCase(), deadline: Number(t.deadline), settleTx: r.settle_tx });
     } catch {
       /* malformed terms: skip */
     }
@@ -134,35 +133,23 @@ export function answeredDeals(db: DatabaseSync): DealRef[] {
 /** A deal's on-chain status: 0 none, 1 open, 2 settled, 3 refunded. */
 export type ReadStatus = (escrow: string | null, dealId: string) => Promise<number>;
 
-/** The wallets behind a maker's desk: its owner and its signer. */
-export type ReadDeskKeys = (desk: string, escrow: string | null) => Promise<string[]>;
-
 /** Track records for the given wallets. Settled and refunded deals are final, so their reads are cached by the caller. */
-export async function makerStats(wallets: string[], deals: DealRef[], readStatus: ReadStatus, now: number, deskKeys?: ReadDeskKeys): Promise<Map<string, MakerStats>> {
+export async function makerStats(wallets: string[], deals: DealRef[], readStatus: ReadStatus, now: number): Promise<Map<string, MakerStats>> {
   const want = new Set(wallets.map((w) => w.toLowerCase()));
   const out = new Map<string, MakerStats>();
   for (const w of want) out.set(w, { accepted: 0, settled: 0, open: 0, unsettled: 0, settleRate: null });
-  // each desk is read once, however many deals it filled; one that can't be read is credited to nobody
-  const behind = new Map<string, Promise<string[]>>();
-  const answerers = (d: DealRef): Promise<string[]> | string[] => {
-    if (!d.desk || !deskKeys) return [d.answerer];
-    let p = behind.get(d.answerer);
-    if (!p) behind.set(d.answerer, (p = deskKeys(d.answerer, d.escrow).then((k) => [...new Set(k.map((x) => x.toLowerCase()))], () => [])));
-    return p;
-  };
   await Promise.all(
-    deals.map(async (d) => {
-      const credited = (await answerers(d)).filter((w) => want.has(w)).map((w) => out.get(w)!);
-      if (!credited.length) return;
-      // a reported settlement was verified on-chain when it was recorded; otherwise ask the escrow
-      const status = d.settleTx ? 2 : await readStatus(d.escrow, d.dealId).catch(() => -1);
-      for (const s of credited) {
+    deals
+      .filter((d) => want.has(d.answerer))
+      .map(async (d) => {
+        const s = out.get(d.answerer)!;
         s.accepted++;
+        // a reported settlement was verified on-chain when it was recorded; otherwise ask the escrow
+        const status = d.settleTx ? 2 : await readStatus(d.escrow, d.dealId).catch(() => -1);
         if (status === 2) s.settled++;
         else if (status === 3 || (status !== -1 && d.deadline <= now)) s.unsettled++;
         else s.open++; // inside its window, or the chain couldn't be read: not counted against anyone
-      }
-    }),
+      }),
   );
   for (const s of out.values()) {
     const finished = s.settled + s.unsettled;

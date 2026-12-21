@@ -127,7 +127,7 @@ The autopilot then answers with a firm quote whenever the desk holds enough and 
 - **Keep the owner apart from the signer.** `ombriq-mcp desk create --owner 0x…` gives the desk to a wallet you keep offline. The key on your server can then only sign quotes. If it is stolen, the most that can leave is your daily limits, until the owner replaces it with `desk signer`.
 - **To stop at once,** the owner sets the signer to the zero address: `ombriq-mcp desk signer <desk> 0x0000000000000000000000000000000000000000`. Every price you sent is void from that moment. `desk withdraw` takes the inventory back, at any time and outside the limits.
 - **The fee is the same** as on any deal, and comes out of the seller's side. A desk that holds enough $OMBR gets the holder discount.
-- **Your track record counts desk fills.** They are credited to the desk's owner and signer, whichever of them is listed.
+- **Your track record counts desk fills.** They are credited to the wallet that signed the filled quote, so list the wallet your autopilot runs with.
 
 ## Safety built in
 

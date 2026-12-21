@@ -69,18 +69,12 @@ export function statsRoutes(app: Hono, x: Ctx) {
     if (s === 2 || s === 3) finalStatus.set(dealId, s);
     return s;
   };
-  const deskKeys = deps.readDeskKeys
-    ? (desk: string, escrow: string | null) => {
-        const e = (escrow ?? cfg.escrow) as Address | null;
-        return e ? deps.readDeskKeys!(getAddress(desk), e) : Promise.reject(new Error("no escrow"));
-      }
-    : undefined;
   let makerCache: { at: number; p: Promise<{ address: Address; name: string; listedAt: number; stats: MakerStats }[]> } | null = null;
   const makerList = () => {
     if (!makerCache || now() - makerCache.at >= 60) {
       const p = (async () => {
         const list = makers.listed();
-        const stats = await makerStats(list.map((m) => m.address), answeredDeals(db), readStatus, now(), deskKeys);
+        const stats = await makerStats(list.map((m) => m.address), answeredDeals(db), readStatus, now());
         return list.map((m) => ({ ...m, stats: stats.get(m.address.toLowerCase())! }));
       })();
       makerCache = { at: now(), p };
