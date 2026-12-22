@@ -367,8 +367,9 @@ function Manage({ view, trusted, onAgree, busy, run, done, error, onAdd }: { vie
     if (!isAddress(s) || s === zeroAddress) return setBad("Enter the address of the wallet your autopilot runs with.");
     const to = getAddress(s);
     if (to === view.signer) return setBad("That wallet signs this desk's quotes already.");
-    // the contract only looks at who signs now, so an earlier signer's prices come back with it
-    if (savedDesk(view)?.signers.includes(to) && again !== to) return setAgain(to);
+    // the contract only looks at who signs now, so an earlier signer's prices come back with it. This browser can't
+    // know every signer a desk has had, so the owner is always asked
+    if (again !== to) return setAgain(to);
     setAgain(null);
     void run({ do: "signer", signer: to }, `Quotes are now signed by ${short(to)}. Prices from any other signer are void.`);
   };
@@ -452,16 +453,15 @@ function Manage({ view, trusted, onAgree, busy, run, done, error, onAdd }: { vie
             <input value={signer} onChange={(e) => (setSigner(e.target.value), setAgain(null))} placeholder="0x…" spellCheck={false} />
           </label>
           <button className="btn" disabled={busy || !signer.trim()} onClick={change}>
-            {again ? "Yes, use it again" : view.closed ? "Open with this signer" : "Change signer"}
+            {again ? "Yes, use this wallet" : view.closed ? "Open with this signer" : "Change signer"}
           </button>
         </div>
         {again && (
           <p className="err">
-            {short(again)} has signed for this desk before. Every price it sent that hasn't run out can be filled again. If its key leaked, use a
-            new wallet instead.
+            Has {short(again)} signed for this desk before? Then every price it sent that hasn't run out can be filled again. If its key may have
+            leaked, use a new wallet instead.
           </p>
         )}
-        {view.closed && <p className="muted small">If you closed it because a key leaked, name a new wallet: an earlier signer's unexpired prices work again with it.</p>}
         {!view.closed && (
           <div className="mk-acts">
             <button

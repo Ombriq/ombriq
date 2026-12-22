@@ -185,15 +185,13 @@ export interface SavedDesk {
   chainId: number;
   /** the signer the owner agreed to */
   signer: Address;
-  /** every signer it is known to have had: naming one again makes its unexpired prices good again */
-  signers: Address[];
 }
 const KEY = "ombriq.desks";
 
 export function savedDesks(): SavedDesk[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]") as SavedDesk[];
-    return Array.isArray(v) ? v.filter((d) => typeof d?.address === "string" && typeof d?.chainId === "number" && typeof d?.signer === "string" && Array.isArray(d?.signers)) : [];
+    return Array.isArray(v) ? v.filter((d) => typeof d?.address === "string" && typeof d?.chainId === "number" && typeof d?.signer === "string") : [];
   } catch {
     return [];
   }
@@ -203,9 +201,8 @@ const isDesk = (d: { address: Address; chainId: number }) => (x: SavedDesk) => x
 export const savedDesk = (d: { address: Address; chainId: number }): SavedDesk | null => savedDesks().find(isDesk(d)) ?? null;
 
 /** Remember that the owner agreed to this signer for this desk. */
-export function saveDesk(a: { address: Address; chainId: number; signer: Address }) {
-  const before = savedDesk(a);
-  const d: SavedDesk = { address: a.address, chainId: a.chainId, signer: a.signer, signers: [...new Set([...(before?.signers ?? []), a.signer])] };
+export function saveDesk(a: SavedDesk) {
+  const d: SavedDesk = { address: a.address, chainId: a.chainId, signer: a.signer };
   const rest = savedDesks().filter((x) => !isDesk(a)(x));
   try {
     localStorage.setItem(KEY, JSON.stringify([d, ...rest].slice(0, 12)));
